@@ -233,6 +233,17 @@ class DaysRow(ctx: Context, var days: Int, private val onChange: (Int) -> Unit) 
     private val order = Days.order(Words.weekStart(ctx))
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bodyMedium }
+    /** How lit each day is (0 to 1), and how far it's pushed in under the finger. */
+    private val lit = Array(7) { Motion.pop(if (Days.has(days, order[it])) 1f else 0f) }
+    private val push = Array(7) { Motion.press() }
+    private val clock = Motion.Clock()
+    private var moving = false
+    /** While a finger sweeps: what each day it passes becomes (on or off), and the last day it was over. */
+    private var sweepOn = false
+    private var last = -1
+    private var downX = 0f
+    private var downY = 0f
+    private var swept = false
 
     init {
         isClickable = true
@@ -241,32 +252,96 @@ class DaysRow(ctx: Context, var days: Int, private val onChange: (Int) -> Unit) 
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (52 * d).toInt())
 
+    private fun cellAt(x: Float) = (x / (width / 7f)).toInt().coerceIn(0, 6)
+
+    private fun set(i: Int, on: Boolean) {
+        val bit = Days.bit(order[i])
+        if (Days.has(days, order[i]) == on) return
+        days = if (on) days or bit else days and bit.inv()
+        lit[i].to(if (on) 1f else 0f)
+        Buzz.buzz(this, if (swept) Buzz.Kind.TICK else Buzz.Kind.SOFT)
+        contentDescription = "Repeats: " + Days.words(days, Words.weekStart(context))
+        onChange(days)
+        animateNow()
+    }
+
+    private fun animateNow() {
+        if (!Motion.on) { lit.forEach { it.snap(it.target) }; push.forEach { it.snap(it.target) }; invalidate(); return }
+        if (!moving) { moving = true; clock.rest(); postInvalidateOnAnimation() }
+    }
+
+    /**
+     * Tap a day to turn it on or off; or put a finger on one and slide across the others: every day
+     * passed becomes what the first one became, so Monday to Friday is one sweep.
+     */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP) {
-            val i = (e.x / (width / 7f)).toInt().coerceIn(0, 6)
-            days = days xor Days.bit(order[i])
-            Buzz.buzz(this, Buzz.Kind.SOFT)
-            contentDescription = "Repeats: " + Days.words(days, Words.weekStart(context))
-            invalidate()
-            onChange(days)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y
+                swept = false
+                last = cellAt(e.x)
+                sweepOn = !Days.has(days, order[last])
+                push[last].to(1f)
+                animateNow()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!swept && kotlin.math.abs(e.x - downX) > 8 * d && kotlin.math.abs(e.x - downX) > kotlin.math.abs(e.y - downY)) {
+                    swept = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    set(last, sweepOn)
+                }
+                val i = cellAt(e.x)
+                if (swept && i != last && last >= 0) {
+                    // Every day between the last and this one (a quick finger can skip one).
+                    val step = if (i > last) 1 else -1
+                    var k = last
+                    while (k != i) { push[k].to(0f); k += step; set(k, sweepOn); push[k].to(1f) }
+                    last = i
+                    animateNow()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // A tap (not a scroll the page took over) turns the one day.
+                if (e.actionMasked == MotionEvent.ACTION_UP && !swept && last >= 0) set(last, sweepOn)
+                push.forEach { it.to(0f) }
+                last = -1
+                parent?.requestDisallowInterceptTouchEvent(false)
+                animateNow()
+            }
         }
         return true
     }
 
     override fun onDraw(c: Canvas) {
+        if (moving) {
+            val dt = clock.dt()
+            val now = clock.nowMs
+            var still = false
+            for (s in lit) if (s.step(dt, now)) still = true
+            for (s in push) if (s.step(dt, now)) still = true
+            moving = still
+            if (moving) postInvalidateOnAnimation()
+        }
         val cell = width / 7f
         val r = minOf(cell / 2f - 4 * d, 22 * d)
         t.textSize = 15 * d
         for ((i, day) in order.withIndex()) {
             val x = cell * i + cell / 2f
             val y = height / 2f
-            val on = Days.has(days, day)
-            p.style = if (on) Paint.Style.FILL else Paint.Style.STROKE
+            val k = lit[i].value.coerceIn(0f, 1.15f)
+            val rr = r * (1f - 0.08f * push[i].value)
+            // The ring always; the mustard filling it from the middle as the day turns on.
+            p.style = Paint.Style.STROKE
             p.strokeWidth = 1.4f * d
-            p.color = if (on) Retro.MUSTARD else Retro.withAlpha(Retro.INK, 0.22f)
-            c.drawCircle(x, y, r, p)
-            t.color = if (on) Retro.BG else Retro.INK
+            p.color = Retro.withAlpha(Retro.INK, 0.22f * (1f - k.coerceAtMost(1f)))
+            c.drawCircle(x, y, rr, p)
+            if (k > 0.01f) {
+                p.style = Paint.Style.FILL
+                p.color = Retro.MUSTARD
+                c.drawCircle(x, y, rr * k, p)
+            }
+            t.color = Retro.blend(Retro.INK, Retro.BG, k.coerceIn(0f, 1f))
             c.drawText(Days.letter(day), x, y + 5 * d, t)
         }
     }

@@ -101,6 +101,8 @@ object Help {
     val GESTURES = listOf(
         "Hold an alarm" to "Its menu: skip the next one, turn it off, or hold Delete",
         "Pull a page down" to "It stays lower, the top in reach. Push it up, or Back, to put it back",
+        "Swipe home left or right" to "Alarms, weather, stopwatch, timers and the world clock, in that order",
+        "Slide across the days" to "In an alarm, put a finger on a day and slide: every day passed turns the same way",
         "Turn the dial" to "The outer ring sets the hour, the inner one the minutes. Flick it to spin",
         "Slide Stop" to "On the ringing screen Stop is a slide, so a pocket can't stop an alarm",
         "Hold a timer" to "Its menu: rename it, reset it, or hold Delete",
