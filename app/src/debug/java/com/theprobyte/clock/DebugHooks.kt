@@ -77,7 +77,7 @@ object DebugHooks {
                 Notify.stopwatch(a)
             }
             "weather" -> home(a, 1)
-            "timers" -> home(a, 3)
+            "timers" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDial(25) }, 300) }
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }
             "cities" -> { home(a, 4); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }

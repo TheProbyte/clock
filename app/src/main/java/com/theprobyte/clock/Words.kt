@@ -105,7 +105,10 @@ object Help {
         "Slide across the days" to "In an alarm, put a finger on a day and slide: every day passed turns the same way",
         "Turn the dial" to "The outer ring sets the hour, the inner one the minutes. Flick it to spin",
         "Slide Stop" to "On the ringing screen Stop is a slide, so a pocket can't stop an alarm",
+        "Turn the timer dial" to "Once round is an hour. Flick it to spin, tap its middle to start",
+        "Tap a timer" to "Pauses it or goes on; a done one stops",
         "Hold a timer" to "Its menu: rename it, reset it, or hold Delete",
+        "Tap the stopwatch" to "Starts it and pauses it. Lap and Reset fade in beside it",
         "Hold a city" to "Move it up or down, or take it away",
     )
 }
