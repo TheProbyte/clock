@@ -53,6 +53,7 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
     private var sky = Weather.Sky.CLEAR
     private var day = true
     private var running = false
+    private var timersRunning = false
 
     fun start(room: Int) {
         now = room
@@ -75,6 +76,28 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
 
     fun go() { clock.rest(); postInvalidateOnAnimation() }
 
+    /** The room a swipe is bringing in, [f] of the way (0 to 1): its sky shows through this one's as much. */
+    private var other = -1
+    private var otherK = 0f
+
+    fun blend(room: Int, f: Float) {
+        if (room != other) { other = room; look(true) }
+        otherK = if (room < 0) 0f else f
+        if (room >= 0) { was = -1; k.snap(1f) }
+        invalidate()
+    }
+
+    /** The swipe landed on [room]: its sky is the one now. */
+    fun commit(room: Int) {
+        now = room
+        other = -1
+        otherK = 0f
+        was = -1
+        k.snap(1f)
+        look(true)
+        go()
+    }
+
     private fun look(force: Boolean) {
         val ms = SystemClock.uptimeMillis()
         if (!force && ms - lookedAt < 1000L) return
@@ -84,11 +107,10 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         Weather.forecast(context)?.let { f -> sky = Weather.sky(f.now.code); day = f.now.day } ?: run {
             sky = Weather.Sky.PARTLY; day = hour in 6.5f..19.5f
         }
-        running = when (now) {
-            2 -> Store.stopwatch(context).running
-            3 -> Store.timers(context).any { it.running || it.ringing }
-            else -> false
-        }
+        val watch = Store.stopwatch(context).running
+        val timing = Store.timers(context).any { it.running || it.ringing }
+        running = watch
+        timersRunning = timing
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -122,8 +144,13 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         if (!a && was >= 0 && k.value >= 1f) was = -1
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         val all = shown.value.coerceIn(0f, 1f)
-        if (was >= 0) draw(c, was, t, all * (1f - k.value.coerceIn(0f, 1f)))
-        draw(c, now, t, all * (if (was >= 0) k.value.coerceIn(0f, 1f) else 1f))
+        if (other >= 0) {
+            draw(c, now, t, all * (1f - otherK))
+            draw(c, other, t, all * otherK)
+        } else {
+            if (was >= 0) draw(c, was, t, all * (1f - k.value.coerceIn(0f, 1f)))
+            draw(c, now, t, all * (if (was >= 0) k.value.coerceIn(0f, 1f) else 1f))
+        }
         val alive = Motion.on && isShown && home.host.top() === home
         if (alive || a || b) postInvalidateOnAnimation() else clock.rest()
     }
@@ -361,20 +388,22 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
     }
 
     /** Where the room's main thing is (the stopwatch's face, the timer dial), in this view; else low in the middle. */
-    private fun centre(out: FloatArray) {
-        val v = home.focusView()
+    private fun centre(room: Int, out: FloatArray) {
+        val v = home.focusView(room)
         if (v != null && v.isAttachedToWindow && v.width > 0) {
             v.getLocationInWindow(at); getLocationInWindow(me)
             out[0] = at[0] - me[0] + v.width / 2f
             out[1] = at[1] - me[1] + v.height / 2f
-        } else { out[0] = width / 2f; out[1] = height * 0.62f }
+            out[2] = (at[1] - me[1]).toFloat()
+        } else { out[0] = width / 2f; out[1] = height * 0.62f; out[2] = height * 0.45f }
     }
 
-    private val mid = FloatArray(2)
+    /** The main thing's middle (x, y) and its top. */
+    private val mid = FloatArray(3)
 
     private fun ripples(c: Canvas, t: Float, a: Float) {
         wash(c, Color.parseColor("#2F5F66"), 0.26f * a)
-        centre(mid)
+        centre(2, mid)
         val x = mid[0]; val y = mid[1]
         val far = maxOf(width, height) * 0.75f
         soft(c, x, y, 220 * d, Retro.MUSTARD, (if (running) 0.07f else 0.035f) * a)
@@ -393,13 +422,18 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
 
     private fun embers(c: Canvas, t: Float, a: Float) {
         wash(c, Color.parseColor("#6E3A2A"), 0.3f * a)
-        centre(mid)
-        val n = if (running) 44 else 24
-        val speed = if (running) 1f else 0.6f
+        centre(3, mid)
+        val hot = timersRunning
+        val n = if (hot) 40 else 22
+        val speed = if (hot) 1f else 0.6f
+        // They rise from the foot of the screen and die out at the dial's top, never over the timers above it.
+        val from = height * 0.97f
+        val to = mid[2] + 10 * d
+        val rise = (from - to).coerceAtLeast(40 * d)
         for (i in 0 until n) {
-            val sp = (0.05f + 0.06f * hash(i, 41)) * speed
+            val sp = (0.09f + 0.1f * hash(i, 41)) * speed
             val q = (t * sp + hash(i, 42)) % 1f
-            val y = height * (0.95f - 0.85f * q)
+            val y = from - rise * q
             val x = hash(i, 43) * width + 22 * d * sin(t * (0.4f + 0.6f * hash(i, 44)) + i * 1.3f)
             val life = sin(q * PI.toFloat())
             val flick = 0.75f + 0.25f * sin(t * (5f + 4f * hash(i, 45)) + i)
@@ -410,7 +444,7 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
             dot.color = Retro.withAlpha(tone, a * 0.7f * life * flick)
             c.drawCircle(x, y, r, dot)
         }
-        soft(c, mid[0], mid[1], 200 * d, Retro.ORANGE, (if (running) 0.06f else 0.03f) * a)
+        soft(c, mid[0], mid[1], 200 * d, Retro.ORANGE, (if (hot) 0.06f else 0.03f) * a)
     }
 
     private val ribbon = Paint(Paint.ANTI_ALIAS_FLAG)

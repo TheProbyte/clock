@@ -73,6 +73,14 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var built = false
     /** The moving sky behind it all, one per room. */
     private val scene = Scene(context, this)
+    /** The next room, built beside this one while a swipe brings it in (under the page, so the dock stays on top). */
+    private val peekFrame = PeekFrame(context)
+    private var peek: Room? = null
+    private var peekAt = -1
+    private var peekCol: LinearLayout? = null
+    private var peekBody: LinearLayout? = null
+    private var peekTitle: TextView? = null
+    private var peekAside: TextView? = null
 
     private val listener: () -> Unit = { if (isAttachedToWindow) refresh() }
 
@@ -115,6 +123,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         bar.addView(rooms, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (12 * d).toInt() })
         page.dock.addView(bar, Ui.lp())
         addView(scene, LayoutParams(Ui.MATCH, Ui.MATCH))
+        addView(peekFrame, LayoutParams(Ui.MATCH, Ui.MATCH))
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val start = ChimeApp.prefs(context).room.coerceIn(0, 4)
@@ -123,7 +132,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         scene.start(start)
     }
 
-    fun focusView(): View? = room.focus()
+    /** Room [i]'s main thing (the one showing, or the one coming in), for the sky behind it. */
+    fun focusView(i: Int): View? = if (i == peekAt) peek?.focus() else if (i == current) room.focus() else null
 
     private fun make(i: Int): Room = when (i) {
         1 -> WeatherRoom(this)
@@ -140,6 +150,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     fun go(i: Int, animate: Boolean = true) {
         if (i == rooms.chosen && built) return
         slideRun?.cancel()
+        dropPeek()
         page.content.translationX = 0f
         page.content.alpha = 1f
         swap(i)
@@ -257,7 +268,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                 var dx = e.x - startX + drag
                 // No room that way: it gives a little, as an end does.
                 if ((current == 0 && dx > 0f) || (current == 4 && dx < 0f)) dx *= 0.28f
-                put(dx)
+                val w = width.toFloat().coerceAtLeast(1f)
+                put(dx.coerceIn(-w, w))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (swiping) {
@@ -265,14 +277,14 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                     vt?.computeCurrentVelocity(1000)
                     val v = if (e.actionMasked == MotionEvent.ACTION_UP) vt?.xVelocity ?: 0f else 0f
                     val dx = page.content.translationX
-                    val far = width * 0.22f
-                    val fast = 700 * d
+                    val far = width * 0.33f
+                    val fast = 600 * d
                     val to = when {
                         (dx < -far || v < -fast) && v <= fast && current < 4 -> current + 1
                         (dx > far || v > fast) && v >= -fast && current > 0 -> current - 1
                         else -> current
                     }
-                    if (to == current) settleBack() else { Buzz.buzz(this, Buzz.Kind.SOFT); slideTo(to, dx) }
+                    if (to == current) settleBack(v) else { Buzz.buzz(this, Buzz.Kind.SOFT); finish(to, v) }
                 }
                 swiping = false
                 vt?.recycle(); vt = null
@@ -281,45 +293,127 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         return true
     }
 
+    /**
+     * The pages where the finger has them: this room moved [dx], and the room it's going toward right beside
+     * it (built the moment it's needed), coming in as this one goes, the sky behind turning with them.
+     */
     private fun put(dx: Float) {
+        val w = width.toFloat().coerceAtLeast(1f)
         page.content.translationX = dx
-        page.content.alpha = 1f - (abs(dx) / width.coerceAtLeast(1)).coerceIn(0f, 1f) * 0.8f
+        val toward = if (dx < 0f) current + 1 else if (dx > 0f) current - 1 else -1
+        if (toward in 0..4) {
+            if (peekAt != toward) makePeek(toward)
+            peekCol?.translationX = dx + if (dx < 0f) w else -w
+        } else if (peekAt >= 0 && abs(dx) < 1f) {
+            peekCol?.translationX = if (peekAt > current) w else -w
+        }
+        val f = (abs(dx) / w).coerceIn(0f, 1f)
+        page.content.alpha = 1f - 0.5f * f
+        peekCol?.alpha = 0.5f + 0.5f * f
+        scene.blend(if (peekAt >= 0 && toward == peekAt) peekAt else -1, f)
     }
 
-    private fun settleBack() {
+    /** Builds room [i] beside the page, laid out as the page's own words are, so it lands exactly where it'll stay. */
+    private fun makePeek(i: Int) {
+        dropPeek()
+        val col = Ui.vbox(context)
+        col.setPadding(page.content.paddingLeft, page.content.paddingTop, page.content.paddingRight, page.content.paddingBottom)
+        val h = Ui.hbox(context)
+        h.gravity = Gravity.BOTTOM
+        h.setPadding(head.paddingLeft, head.paddingTop, head.paddingRight, head.paddingBottom)
+        val t = Ui.title(context, "", 30f).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        val a = Ui.text(context, "", 13f, Fonts.body, Retro.DIM).apply { fontFeatureSettings = "tnum" }
+        h.addView(t, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        h.addView(a, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { bottomMargin = (6 * d).toInt() })
+        col.addView(h, Ui.lp())
+        val b = Ui.vbox(context)
+        col.addView(b, Ui.lp())
+        val r = make(i)
+        t.text = r.title
+        a.text = r.aside()
+        r.opening = true
+        r.build(b)
+        r.opening = false
+        peek = r; peekAt = i; peekCol = col; peekBody = b; peekTitle = t; peekAside = a
+        peekFrame.gap = page.height - page.scroll.bottom + page.scroll.paddingBottom
+        peekFrame.addView(col)
+    }
+
+    private fun dropPeek() {
+        peek?.gone()
+        peek = null; peekAt = -1
+        peekFrame.removeAllViews()
+        peekCol = null; peekBody = null; peekTitle = null; peekAside = null
+    }
+
+    /** Let go short of halfway (and not flicked): both glide back, and the room that came in is let go. */
+    private fun settleBack(v: Float = 0f) {
         slideRun?.cancel()
         val s = Motion.sheet(page.content.translationX)
+        s.snap(page.content.translationX, v)
         s.to(0f)
-        slideRun = Motion.run(this, s, { put(it) }, { slideRun = null })
+        slideRun = Motion.run(this, s, { put(it) }, {
+            slideRun = null
+            put(0f)
+            dropPeek()
+            scene.blend(-1, 0f)
+        })
     }
 
-    /** To room [i]: what's here slides off the way the finger went, the next room's words slide in after it. */
+    /** On to room [i]: the pages carry on the way they were going (at the finger's speed), then it's the room. */
+    private fun finish(i: Int, v: Float) {
+        slideRun?.cancel()
+        if (peekAt != i) makePeek(i)
+        rooms.choose(i, true)
+        val w = width.toFloat().coerceAtLeast(1f)
+        val goal = if (i > current) -w else w
+        val s = Motion.sheet(page.content.translationX)
+        s.snap(page.content.translationX, v)
+        s.to(goal)
+        slideRun = Motion.run(this, s, { x -> put(if (goal < 0) x.coerceIn(goal, 0f) else x.coerceIn(0f, goal)) }, { slideRun = null; land(i) })
+    }
+
+    /** The room that came in becomes the page's own: its views move in as they are, nothing built again. */
+    private fun land(i: Int) {
+        val r = peek ?: return go(i)
+        val b = peekBody ?: return go(i)
+        room.gone()
+        ChimeApp.prefs(context).room = i
+        room = r
+        titleView.text = peekTitle?.text
+        aside.text = peekAside?.text
+        val kids = (0 until b.childCount).map { b.getChildAt(it) }
+        b.removeAllViews()
+        body.removeAllViews()
+        for (k in kids) body.addView(k)
+        peek = null
+        dropPeek()
+        page.content.translationX = 0f
+        page.content.alpha = 1f
+        scene.commit(i)
+    }
+
+    /** To room [i] (a dock pill, Back): the two pages slide across as a swipe would carry them. */
     fun slideTo(i: Int, from: Float) {
         if (i == current) { settleBack(); return }
         slideRun?.cancel()
-        val dir = if (i > current) -1f else 1f
-        val w = width.toFloat().coerceAtLeast(1f)
+        if (abs(i - current) == 1) { makePeek(i); finish(i, 0f); return }
+        // Further than the next room: it's built beside this one all the same, and slides in.
+        makePeek(i)
         rooms.choose(i, true)
-        scene.to(i)
-        val out = Motion.leave(0f)
-        out.to(1f)
-        val startA = page.content.alpha
-        slideRun = Motion.run(this, out, { k ->
-            val c = k.coerceIn(0f, 1f)
-            page.content.translationX = from + (dir * w * 0.45f - from) * c
-            page.content.alpha = startA * (1f - c)
-        }, {
-            swap(i)
-            build(false, arriving = true)
-            val inn = Motion.sheet(1f)
-            inn.to(0f)
-            page.content.translationX = -dir * w * 0.35f
-            page.content.alpha = 0f
-            slideRun = Motion.run(this, inn, { v ->
-                page.content.translationX = -dir * w * 0.35f * v
-                page.content.alpha = (1f - v).coerceIn(0f, 1f)
-            }, { slideRun = null; page.content.translationX = 0f; page.content.alpha = 1f })
-        })
+        val w = width.toFloat().coerceAtLeast(1f)
+        val goal = if (i > current) -w else w
+        val s = Motion.sheet(from)
+        s.to(goal)
+        slideRun = Motion.run(this, s, { x ->
+            val dx = if (goal < 0) x.coerceIn(goal, 0f) else x.coerceIn(0f, goal)
+            page.content.translationX = dx
+            peekCol?.translationX = dx + if (goal < 0) w else -w
+            val f = (abs(dx) / w).coerceIn(0f, 1f)
+            page.content.alpha = 1f - 0.5f * f
+            peekCol?.alpha = 0.5f + 0.5f * f
+            scene.blend(i, f)
+        }, { slideRun = null; land(i) })
     }
 
     /** Once a second (on the second), what counts is moved on; each minute, the words. */
@@ -871,5 +965,22 @@ class Band(ctx: Context) : View(ctx) {
             lastEnd = cx + w / 2
         }
         if (ak < 1f) c.restore()
+    }
+}
+
+/** Holds the room coming in during a swipe: as tall as it wants, its foot [gap] up from the bottom, as the page's words sit. */
+class PeekFrame(ctx: Context) : android.view.ViewGroup(ctx) {
+    var gap = 0
+
+    override fun onMeasure(w: Int, h: Int) {
+        val c = if (childCount > 0) getChildAt(0) else null
+        c?.measure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val c = if (childCount > 0) getChildAt(0) else return
+        val bottom = (b - t) - gap
+        c.layout(0, bottom - c.measuredHeight, c.measuredWidth, bottom)
     }
 }
