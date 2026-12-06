@@ -146,6 +146,35 @@ object Motion {
         }
     }
 
+    /**
+     * Something comes or goes and what's around it moves: [change] runs, then each of [views] that moved
+     * glides from where it was to where it is now (nothing jumps).
+     */
+    fun flip(views: List<View>, change: () -> Unit) {
+        val at = IntArray(2)
+        val before = HashMap<View, Int>()
+        for (v in views) if (v.isAttachedToWindow && v.isShown) { v.getLocationInWindow(at); before[v] = at[1] - v.translationY.toInt() }
+        change()
+        if (!on || before.isEmpty()) return
+        val root = before.keys.first().rootView
+        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                for ((v, y0) in before) {
+                    if (!v.isAttachedToWindow) continue
+                    v.getLocationInWindow(at)
+                    val dy = (y0 - (at[1] - v.translationY.toInt())).toFloat()
+                    if (kotlin.math.abs(dy) < 1f) continue
+                    val s = sheet(dy)
+                    s.to(0f)
+                    v.translationY = dy
+                    run(v, s, { k -> v.translationY = k })
+                }
+                return true
+            }
+        })
+    }
+
     private class Squeeze(val s: Spring) { var run: Runner? = null }
     private val squeezes = java.util.WeakHashMap<View, Squeeze>()
 
