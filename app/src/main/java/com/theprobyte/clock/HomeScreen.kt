@@ -155,6 +155,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     fun go(i: Int, animate: Boolean = true) {
         if (i == shown && built) return
         slideRun?.cancel()
+        landing = -1
         dropPeek()
         page.content.translationX = 0f
         page.content.alpha = 1f
@@ -232,6 +233,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var drag = 0f
     private var vt: android.view.VelocityTracker? = null
     private var slideRun: Motion.Runner? = null
+    /** The room a slide is landing on (-1: none), so a finger catching it carries on from there. */
+    private var landing = -1
 
     private fun began(e: MotionEvent) {
         downX = e.x; downY = e.y
@@ -249,8 +252,18 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.5f) {
             swiping = true
             startX = e.x
-            drag = page.content.translationX
             slideRun?.cancel()
+            slideRun = null
+            drag = page.content.translationX
+            // Caught while landing: it has landed (the room you see is the room you're on), and the finger
+            // carries on from where that room sits, so the next swipe is from it, never from the one before.
+            if (landing >= 0) {
+                val w = width.toFloat()
+                val at = drag + if (landing > shown) w else -w
+                land(landing)
+                drag = at
+                put(at)
+            }
             parent?.requestDisallowInterceptTouchEvent(true)
         }
         return swiping
@@ -361,6 +374,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** Let go short of halfway (and not flicked): both glide back, and the room that came in is let go. */
     private fun settleBack(v: Float = 0f) {
         slideRun?.cancel()
+        landing = -1
         // A slide caught by the finger and brought back: the pill comes back too.
         if (rooms.chosen != shown) rooms.choose(shown, true)
         val s = Motion.sheet(page.content.translationX)
@@ -384,11 +398,13 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val s = Motion.sheet(page.content.translationX)
         s.snap(page.content.translationX, v)
         s.to(goal)
+        landing = i
         slideRun = Motion.run(this, s, { x -> put(if (goal < 0) x.coerceIn(goal, 0f) else x.coerceIn(0f, goal)) }, { slideRun = null; land(i) })
     }
 
     /** The room that came in becomes the page's own: its views move in as they are, nothing built again. */
     private fun land(i: Int) {
+        landing = -1
         val r = peek ?: return go(i)
         val b = peekBody ?: return go(i)
         room.gone()
@@ -422,6 +438,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         // Caught mid-slide, it goes on from where the page is.
         val s = Motion.sheet(if (slid != 0f) slid else from)
         s.to(goal)
+        landing = i
         slideRun = Motion.run(this, s, { x ->
             val dx = if (goal < 0) x.coerceIn(goal, 0f) else x.coerceIn(0f, goal)
             page.content.translationX = dx
@@ -757,7 +774,9 @@ class Band(ctx: Context) : View(ctx) {
     private var h24 = true
     private var shadedFor = -1f
     /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now, slowly and evenly. */
-    private val grow = Spring(1f, 16f, 1f)
+    private val grow = Spring(1f, 9f, 1f)
+    /** Where now really is while the day draws in (the travelling light is only on its way there). */
+    private var trueNow = 0L
     private val growClock = Motion.Clock()
 
     init { background = glass }
@@ -840,6 +859,7 @@ class Band(ctx: Context) : View(ctx) {
         } else 1f
         // While it draws in, "now" travels from the band's start.
         now = startMs + ((realNow - startMs) * gk).toLong()
+        trueNow = realNow
         try { drawBand(c, gk) } finally { now = realNow }
     }
 
@@ -883,7 +903,29 @@ class Band(ctx: Context) : View(ctx) {
         line.color = Retro.withAlpha(Retro.MUSTARD, 0.9f)
         c.drawPath(gone, line)
 
-        // Now.
+        // While the day draws in, a small light travels along it; the sun (or the moon) fades in where now
+        // really is as the light arrives, so nothing swaps on the way past sunrise or sunset.
+        val mk = ((gk - 0.72f) / 0.28f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        if (mk < 1f) {
+            val hx = nowX; val hy = y(now)
+            glow.shader = android.graphics.RadialGradient(hx, hy, 18 * d, Retro.withAlpha(Retro.MUSTARD, 0.4f * (1f - mk)), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(hx, hy, 18 * d, glow)
+            p.color = Retro.withAlpha(Retro.MUSTARD, 1f - mk)
+            c.drawCircle(hx, hy, 4.5f * d, p)
+        }
+        if (mk <= 0f) return drawRest(c, gk)
+        val held = now
+        now = trueNow
+        val fx = x(now)
+        if (mk < 1f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * mk).toInt())
+        drawNow(c, fx)
+        if (mk < 1f) c.restore()
+        now = held
+        drawRest(c, gk)
+    }
+
+    private fun drawNow(c: Canvas, nowX: Float) {
+        val hz = horizon
         val ny = y(now)
         if (!sun || now in rise..set) {
             glow.shader = android.graphics.RadialGradient(nowX, ny, 26 * d, Retro.withAlpha(Retro.MUSTARD, 0.45f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
@@ -907,6 +949,12 @@ class Band(ctx: Context) : View(ctx) {
             p.color = Retro.withAlpha(Retro.INK, 0.1f)
             c.drawRect(nowX - 0.5f * d, my + 12 * d, nowX + 0.5f * d, ny - 6 * d, p)
         }
+    }
+
+    private fun drawRest(c: Canvas, gk: Float) {
+        val l = left
+        val r = right
+        val hz = horizon
 
         // Sunrise and sunset along the top, each over where it happens, a dotted line down to its crossing.
         if (sun) {
