@@ -8,8 +8,10 @@ import android.widget.LinearLayout
 import java.time.ZoneId
 
 /**
- * An alarm, new or changed, rising from the bottom: the time dial at the top (thumb-sized, with when
- * it would ring under the time), then the days, its name, sound, snooze, gentle rise and vibration.
+ * An alarm, new or changed, rising from the bottom over the sky of the hour being set (it turns from
+ * night to dawn to day as the dial does): the time dial (the hours' ring the day's colours, its knob the
+ * sun or the moon), the days in frosted glass with quick choices under them, its name, and how it rings
+ * as four tiles (sound, snooze, gentle rise, vibration).
  * The dock: back (leaves it as it was; the pill offers to save what changed), Delete held for one
  * that's saved, and Save.
  */
@@ -27,24 +29,53 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
     }
     private val start = a.copy()
     private val dial: TimeDial
+    private val daysRow: DaysRow
     private val daysWords = Ui.text(context, "", 13f, Fonts.body, Retro.DIM)
-    private val name = Ui.input(context, "Name (wake up, pills…)")
-    private val soundRow: LinearLayout
+    private val name = Ui.input(context, "Name it (wake up, pills…)")
+    private val soundTile: OptionTile
+    private val snoozeTile: OptionTile
     private val save: LensButton
+    /** The sky of the hour being set, behind it all (dawn's rose at 6, stars at midnight). */
+    private val sky = Scene(context, this)
+    private val snoozes = listOf(0, 5, 10, 15, 20, 30)
 
     override val way get() = Way.RISE
 
     init {
+        addView(sky, LayoutParams(Ui.MATCH, Ui.MATCH))
+        sky.hourIs(a.hour + a.minute / 60f)
+        sky.start(0)
         val c = page.content
-        c.setPadding((16 * d).toInt(), (20 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
-        c.addView(Ui.title(context, if (was == null) "New alarm" else "Alarm", 28f), Ui.lp(bottom = (6 * d).toInt()))
-        dial = TimeDial(context, a.hour, a.minute) { h, m -> a.hour = h; a.minute = m; told() }
-        c.addView(dial, Ui.lp(bottom = (10 * d).toInt()))
+        c.setPadding((14 * d).toInt(), (20 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+        c.addView(Ui.title(context, if (was == null) "New alarm" else "Alarm", 28f), Ui.lp(bottom = (2 * d).toInt()))
+        dial = TimeDial(context, a.hour, a.minute) { h, m -> a.hour = h; a.minute = m; sky.hourIs(h + m / 60f); told() }
+        c.addView(dial, Ui.lp(bottom = (12 * d).toInt()))
 
-        c.addView(Ui.label(context, "Repeats"), Ui.lp(top = (6 * d).toInt()))
-        c.addView(DaysRow(context, a.days) { days -> a.days = days; told() }, Ui.lp(top = (6 * d).toInt()))
-        c.addView(daysWords, Ui.lp(top = (2 * d).toInt(), bottom = (14 * d).toInt()))
+        // The days, in frosted glass: tap or slide across them, or a quick choice under them.
+        val days = Ui.vbox(context)
+        days.background = Glass(24 * d, d)
+        days.setPadding((10 * d).toInt(), (10 * d).toInt(), (10 * d).toInt(), (12 * d).toInt())
+        daysRow = DaysRow(context, a.days) { all -> a.days = all; told() }
+        days.addView(daysRow, Ui.lp())
         daysWords.gravity = Gravity.CENTER
+        days.addView(daysWords, Ui.lp(top = (2 * d).toInt(), bottom = (8 * d).toInt()))
+        val quick = Ui.hbox(context)
+        quick.gravity = Gravity.CENTER_HORIZONTAL
+        val choices = listOf("Once" to 0, "Weekdays" to 0b0011111, "Weekends" to 0b1100000, "Every day" to 0b1111111)
+        for ((i, pair) in choices.withIndex()) {
+            val (word, bits) = pair
+            val chip = Ui.text(context, word, 13f, Fonts.bodyMedium, Retro.INK).apply {
+                gravity = Gravity.CENTER
+                background = Lens(d)
+                setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
+                isSingleLine = true
+            }
+            Ui.pressable(chip)
+            chip.setOnClickListener { Buzz.buzz(it, Buzz.Kind.SOFT); a.days = bits; daysRow.show(bits); told() }
+            quick.addView(chip, LinearLayout.LayoutParams(Ui.WRAP, (34 * d).toInt()).apply { if (i > 0) leftMargin = (6 * d).toInt() })
+        }
+        days.addView(quick, Ui.lp())
+        c.addView(days, Ui.lp(bottom = (10 * d).toInt()))
 
         name.setText(a.name)
         name.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -54,21 +85,38 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, cn: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) { a.name = s?.toString()?.trim().orEmpty() }
         })
-        c.addView(Ui.pill(context, null, name), Ui.lp(bottom = (12 * d).toInt()))
+        c.addView(Ui.pill(context, null, name), Ui.lp(bottom = (10 * d).toInt()))
 
-        soundRow = SettingsUi.link(context, "Sound", Sounds.nameOf(a.sound, a.soundName)) { pickSound(it) }
-        val snoozeNow = ChimeApp.prefs(context).snooze
-        val snoozes = listOf(0, 5, 10, 15, 20, 30)
-        val rows = listOf<View>(
-            soundRow,
-            Ui.row(context, "Gentle rise", ChimeApp.prefs(context).rise.let { r -> if (r <= 0) "Off in Settings: it starts loud" else "Starts quietly, full after $r s" },
-                Toggle(context, a.gentle) { a.gentle = it }),
-            Ui.row(context, "Vibration", "With the sound", Toggle(context, a.vibrate) { a.vibrate = it }),
-            Ui.pillsRow(context, "Snooze", snoozes.map { if (it == 0) "As Settings ($snoozeNow)" else "$it min" }, snoozes.indexOf(a.snooze).coerceAtLeast(0)) { i ->
-                a.snooze = snoozes[i]
-            },
-        )
-        c.addView(SettingsUi.group(context, rows), Ui.lp(bottom = (8 * d).toInt()))
+        // How it rings, as four frosted tiles: tap one to change it.
+        val prefs = ChimeApp.prefs(context)
+        soundTile = OptionTile(context, Glyphs.G.MUSIC, "Sound", Retro.MUSTARD)
+        soundTile.value = Sounds.nameOf(a.sound, a.soundName)
+        soundTile.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); pickSound(it) }
+        snoozeTile = OptionTile(context, Glyphs.G.SNOOZE, "Snooze", Retro.TEAL)
+        snoozeTile.value = snoozeWords()
+        snoozeTile.setOnClickListener {
+            // Each tap the next length; hold for them all.
+            Buzz.buzz(it, Buzz.Kind.TICK)
+            a.snooze = snoozes[(snoozes.indexOf(a.snooze).coerceAtLeast(0) + 1) % snoozes.size]
+            snoozeTile.retell(snoozeWords())
+        }
+        Hold.attach(snoozeTile) { _, _ -> snoozeMenu() }
+        val gentle = OptionTile(context, Glyphs.G.SUN, "Gentle rise", Retro.ORANGE)
+        fun gentleWords() = if (!a.gentle) "Starts at full" else if (prefs.rise <= 0) "Off in Settings" else "Full after ${prefs.rise} s"
+        gentle.on = a.gentle
+        gentle.value = gentleWords()
+        gentle.setOnClickListener { Buzz.buzz(it, Buzz.Kind.SOFT); a.gentle = !a.gentle; gentle.on = a.gentle; gentle.retell(gentleWords()) }
+        val buzz = OptionTile(context, Glyphs.G.VIBRATE, "Vibration", Retro.AVOCADO)
+        fun buzzWords() = if (a.vibrate) "With the sound" else "Sound only"
+        buzz.on = a.vibrate
+        buzz.value = buzzWords()
+        buzz.setOnClickListener { Buzz.buzz(it, Buzz.Kind.SOFT); a.vibrate = !a.vibrate; buzz.on = a.vibrate; buzz.retell(buzzWords()) }
+        for (pair in listOf(soundTile to snoozeTile, gentle to buzz)) {
+            val r = Ui.hbox(context)
+            r.addView(pair.first, LinearLayout.LayoutParams(0, (88 * d).toInt(), 1f))
+            r.addView(pair.second, LinearLayout.LayoutParams(0, (88 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
+            c.addView(r, Ui.lp(bottom = (10 * d).toInt()))
+        }
 
         val bar = Ui.hbox(context)
         bar.gravity = Gravity.CENTER_VERTICAL
@@ -84,6 +132,32 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
         told()
     }
+
+    private fun snoozeWords(): String {
+        val s = ChimeApp.prefs(context).snooze
+        return if (a.snooze == 0) "$s min, as Settings" else "${a.snooze} min"
+    }
+
+    private fun snoozeMenu(): Held {
+        val rows = snoozes.map { m ->
+            MenuPop.Row(if (m == 0) "As Settings (${ChimeApp.prefs(context).snooze} min)" else "$m min", if (m == a.snooze) Glyphs.G.CHECK else Glyphs.G.SNOOZE) {
+                a.snooze = m
+                snoozeTile.retell(snoozeWords())
+            }
+        }
+        return MenuPop(context, snoozeTile, rows, host::note, beside = true).also { it.open(this) }
+    }
+
+    /** Arriving, the parts come up in turn under the dial. */
+    override fun onShown() {
+        super.onShown()
+        if (entered) return
+        entered = true
+        val c = page.content
+        Motion.enter((1 until c.childCount).map { c.getChildAt(it) }, step = 36L)
+    }
+
+    private var entered = false
 
     /** The words that follow a change: the days in words, and when it would ring under the time. */
     private fun told() {
@@ -133,13 +207,104 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
 
     /** The sound: the phone's alarm sound, Chime's own, a Spotify song, or one picked from the phone's sounds. */
     /** Screenshots: the sound menu, open. */
-    fun demoSounds() = pickSound(soundRow)
+    fun demoSounds() = pickSound(soundTile)
 
     private fun pickSound(anchor: View) = SoundPick.open(host, this, anchor, a.sound, forTimers = false) { sound, name -> setSound(sound, name) }
 
     private fun setSound(sound: String, name: String) {
         a.sound = sound
         a.soundName = name
-        (soundRow.getChildAt(0) as? LinearLayout)?.let { col -> (col.getChildAt(1) as? android.widget.TextView)?.text = Sounds.nameOf(sound, name) }
+        soundTile.retell(Sounds.nameOf(sound, name))
+    }
+}
+
+/**
+ * One of the editor's frosted tiles: a glyph, what it is, and how it's set; a switch-like one ([on]) glows
+ * in its colour while on. The words change by fading out and back in ([retell]).
+ */
+@SuppressLint("ViewConstructor")
+class OptionTile(ctx: android.content.Context, private val glyph: Glyphs.G, private val title: String, private val accent: Int) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val glass = Glass(22 * d, d)
+    private val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val words = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val lit = Motion.pop(0f)
+    private val fade = Motion.text(1f)
+    private val clock = Motion.Clock()
+    private var shown = ""
+    private var next: String? = null
+    /** Null: not a switch (it always shows its colour a little). */
+    var on: Boolean? = null
+        set(v) {
+            field = v
+            val goal = if (v == false) 0f else 1f
+            if (!isAttachedToWindow || !Motion.on) lit.snap(goal) else lit.to(goal)
+            glass.glow = if (v == false) null else Retro.withAlpha(accent, 0.6f)
+            glass.glowX = 30 * d; glass.glowY = 26 * d
+            go()
+        }
+    var value: String
+        get() = next ?: shown
+        set(v) { shown = v; next = null; fade.snap(1f); said(); invalidate() }
+
+    init {
+        background = glass
+        isClickable = true
+        Ui.pressable(this, 0.97f)
+        lit.snap(1f)
+        glass.glow = Retro.withAlpha(accent, 0.45f)
+        glass.glowX = 30 * d; glass.glowY = 26 * d
+    }
+
+    /** New words: the old fade out, the new fade in. */
+    fun retell(v: String) {
+        if (v == value) return
+        if (!Motion.on || !isAttachedToWindow) { value = v; return }
+        next = v
+        fade.to(0f)
+        go()
+    }
+
+    private fun said() { contentDescription = "$title, $value" }
+
+    private fun go() { clock.rest(); postInvalidateOnAnimation() }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val dt = clock.dt(); val now = clock.nowMs
+        var moving = lit.step(dt, now)
+        if (fade.step(dt, now)) moving = true
+        val n = next
+        if (n != null && fade.value <= 0.02f) { shown = n; next = null; fade.to(1f); said(); moving = true }
+        if (moving) postInvalidateOnAnimation()
+        val k = lit.value.coerceIn(0f, 1.2f)
+        val pad = 14 * d
+        ink.style = android.graphics.Paint.Style.STROKE
+        ink.strokeWidth = 1.8f * d
+        ink.strokeCap = android.graphics.Paint.Cap.ROUND
+        ink.color = Retro.blend(Retro.withAlpha(Retro.INK, 0.45f), accent, k.coerceAtMost(1f))
+        Glyphs.draw(c, glyph, pad + 11 * d, pad + 11 * d, 20 * d, ink)
+        if (on != null) {
+            // A small light in the corner: lit while on.
+            ink.style = android.graphics.Paint.Style.FILL
+            ink.color = Retro.withAlpha(Retro.INK, 0.12f)
+            c.drawCircle(width - pad - 5 * d, pad + 8 * d, 5 * d, ink)
+            ink.color = Retro.withAlpha(accent, k.coerceIn(0f, 1f))
+            c.drawCircle(width - pad - 5 * d, pad + 8 * d, 5 * d * (0.5f + 0.5f * k), ink)
+        }
+        words.typeface = Fonts.bodyMedium
+        words.textSize = 15 * d
+        words.color = Retro.INK
+        c.drawText(title, pad, height - pad - 20 * d, words)
+        words.typeface = Fonts.body
+        words.textSize = 12.5f * d
+        words.color = Retro.withAlpha(Retro.DIM, fade.value.coerceIn(0f, 1f))
+        c.drawText(fit(shown, width - 2 * pad), pad, height - pad - 2 * d, words)
+    }
+
+    private fun fit(s: String, w: Float): String {
+        if (words.measureText(s) <= w || s.length < 2) return s
+        var n = s.length
+        while (n > 1 && words.measureText(s, 0, n) + words.measureText("…") > w) n--
+        return s.substring(0, n) + "…"
     }
 }

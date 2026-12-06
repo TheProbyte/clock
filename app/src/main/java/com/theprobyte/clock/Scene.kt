@@ -26,7 +26,7 @@ import kotlin.math.sin
  * allows animation; everything in it is worked out from the time, so nothing is made as it draws.
  */
 @SuppressLint("ViewConstructor")
-class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
+class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int) -> View? = { null }) : View(ctx) {
     private val d = resources.displayMetrics.density
     private var now = 0
     private var was = -1
@@ -54,6 +54,14 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
     private var day = true
     private var running = false
     private var timersRunning = false
+    /** The alarm editor's sky: the light of the hour being set, rather than now's. */
+    private var fixedHour: Float? = null
+
+    fun hourIs(h: Float) {
+        fixedHour = h
+        hour = h
+        invalidate()
+    }
 
     fun start(room: Int) {
         now = room
@@ -103,7 +111,7 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         if (!force && ms - lookedAt < 1000L) return
         lookedAt = ms
         val lt = LocalTime.now()
-        hour = lt.hour + lt.minute / 60f
+        hour = fixedHour ?: (lt.hour + lt.minute / 60f)
         Weather.forecast(context)?.let { f -> sky = Weather.sky(f.now.code); day = f.now.day } ?: run {
             sky = Weather.Sky.PARTLY; day = hour in 6.5f..19.5f
         }
@@ -151,13 +159,20 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
             sky(sc, t, all)
             skyNode.endRecording()
             c.drawRenderNode(skyNode)
-            Frost.update(this, skyNode)
+            frost.update(skyNode)
         } else sky(c, t, all)
-        val alive = Motion.on && isShown && home.host.top() === home
+        val alive = Motion.on && isShown && screen.host.top() === screen
         if (alive || a || b) postInvalidateOnAnimation() else clock.rest()
     }
 
     private val skyNode = android.graphics.RenderNode("sky")
+    /** This sky, small, blurred and dimmed, for the frosted panels over it. */
+    private val frost = Frost(this)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Frost.add(frost)
+    }
 
     private fun sky(c: Canvas, t: Float, all: Float) {
         if (other >= 0) {
@@ -170,7 +185,7 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
     }
 
     override fun onDetachedFromWindow() {
-        Frost.forget(this)
+        Frost.remove(frost)
         super.onDetachedFromWindow()
     }
 
@@ -272,9 +287,9 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         }
     }
 
-    private fun moon(c: Canvas, a: Float) {
-        val x = width * 0.8f
-        val y = height * 0.1f
+    private fun moon(c: Canvas, a: Float) = moon(c, a, width * 0.8f, height * 0.1f)
+
+    private fun moon(c: Canvas, a: Float, x: Float, y: Float) {
         soft(c, x, y, 90 * d, Color.parseColor("#9FB4E8"), 0.1f * a)
         dot.color = Retro.withAlpha(Color.parseColor("#F4EBD8"), 0.9f * a)
         c.drawCircle(x, y, 17 * d, dot)
@@ -320,6 +335,24 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         val dark = when { h < 5f || h > 21f -> 1f; h < 7f -> (7f - h) / 2f; h > 19f -> (h - 19f) / 2f; else -> 0f }
         if (dark > 0f) stars(c, t, a * dark, 46, 0.5f)
         if (dark < 1f) drift(c, t, a * (1f - dark), 3, Retro.INK, 0.045f, 0.2f)
+        // The alarm editor: the sun (or the moon) where it'll be at the time being set, along an arc over the top.
+        if (fixedHour != null) {
+            val p = (h - 6f) / 12f
+            if (p > -0.08f && p < 1.08f) {
+                val x = width * (0.1f + 0.8f * p)
+                val y = height * (0.34f - 0.24f * sin(PI.toFloat() * p.coerceIn(0f, 1f)))
+                val up = (minOf(p + 0.08f, 1.08f - p) / 0.2f).coerceIn(0f, 1f)
+                val warm = Retro.blend(Color.parseColor("#F08A4B"), Color.parseColor("#F6C453"), sin(PI.toFloat() * p.coerceIn(0f, 1f)))
+                soft(c, x, y, 120 * d, warm, 0.14f * a * up)
+                dot.color = Retro.withAlpha(Retro.blend(warm, Color.WHITE, 0.3f), 0.9f * a * up)
+                c.drawCircle(x, y, 18 * d, dot)
+            } else {
+                val q = (((h - 18f) + 24f) % 24f) / 12f
+                val x = width * (0.1f + 0.8f * q)
+                val y = height * (0.3f - 0.2f * sin(PI.toFloat() * q.coerceIn(0f, 1f)))
+                moon(c, a, x, y)
+            }
+        }
     }
 
     private fun weather(c: Canvas, t: Float, a: Float) {
@@ -408,7 +441,7 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
 
     /** Where the room's main thing is (the stopwatch's face, the timer dial), in this view; else low in the middle. */
     private fun centre(room: Int, out: FloatArray) {
-        val v = home.focusView(room)
+        val v = focusOf(room)
         if (v != null && v.isAttachedToWindow && v.width > 0) {
             v.getLocationInWindow(at); getLocationInWindow(me)
             out[0] = at[0] - me[0] + v.width / 2f

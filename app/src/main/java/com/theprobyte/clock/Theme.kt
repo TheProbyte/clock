@@ -603,37 +603,14 @@ class Backdrop : Drawable() {
  * so a card is frost over the weather, the embers or the northern lights. Away from home there's no sky:
  * panels are their plain glass.
  */
-object Frost {
-    private var source: android.view.View? = null
+class Frost(private val sky: android.view.View) {
     private val node = android.graphics.RenderNode("frost")
     private var ready = false
-    private var w = 0
-    private var h = 0
-    private const val SMALL = 4
-    private val a = IntArray(2)
-    private val b = IntArray(2)
 
-    /** Made once: the blur and the frosted colour (Pane's: less colour, a little darker). */
-    private val effect: android.graphics.RenderEffect by lazy {
-        val blur = android.graphics.RenderEffect.createBlurEffect(7f, 7f, Shader.TileMode.CLAMP)
-        val tone = android.graphics.ColorMatrix().apply {
-            setSaturation(0.6f)
-            postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                0.78f, 0f, 0f, 0f, 10f,
-                0f, 0.78f, 0f, 0f, 9f,
-                0f, 0f, 0.78f, 0f, 8f,
-                0f, 0f, 0f, 1f, 0f,
-            )))
-        }
-        android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(tone), blur)
-    }
-
-    /** The sky drew itself ([sky]): the frost follows it, small. */
-    fun update(sky: android.view.View, skyNode: android.graphics.RenderNode) {
-        source = sky
-        w = sky.width; h = sky.height
-        val sw = (w / SMALL).coerceAtLeast(1)
-        val sh = (h / SMALL).coerceAtLeast(1)
+    /** The sky drew itself into [skyNode]: the frost follows it, small. */
+    fun update(skyNode: android.graphics.RenderNode) {
+        val sw = (sky.width / SMALL).coerceAtLeast(1)
+        val sh = (sky.height / SMALL).coerceAtLeast(1)
         node.setPosition(0, 0, sw, sh)
         if (!ready) { node.setRenderEffect(effect); ready = true }
         val c = node.beginRecording()
@@ -643,38 +620,60 @@ object Frost {
         node.endRecording()
     }
 
-    fun forget(sky: android.view.View) { if (source === sky) source = null }
+    companion object {
+        private const val SMALL = 4
+        private val skies = ArrayList<Frost>(2)
+        private val a = IntArray(2)
+        private val clip = android.graphics.Path()
 
-    /** Draws the frost behind [host] into its rounded shape [r]; false where there's no sky behind it. */
-    fun draw(c: Canvas, host: android.view.View?, r: RectF, radius: Float, alpha: Int): Boolean {
-        val src = source ?: return false
-        if (host == null || !c.isHardwareAccelerated || !src.isAttachedToWindow || alpha < 4) return false
-        // Only over the sky's own screen (home, its menus and sheets).
-        val root = src.parent as? android.view.View ?: return false
-        // Where the panel sits on the sky's screen as laid out (not where a slide or an entrance has it
-        // for now: the frost is recorded once, so it lines up once everything is at rest).
-        var x = 0
-        var y = 0
-        var v: android.view.View = host
-        while (v !== root) {
-            x += v.left; y += v.top
-            val p = v.parent as? android.view.View ?: return false
-            x -= p.scrollX; y -= p.scrollY
-            v = p
+        fun add(f: Frost) { if (f !in skies) skies.add(f) }
+        fun remove(f: Frost) { skies.remove(f) }
+
+        /** Made once: the blur and the frosted colour (Pane's: less colour, a little darker). */
+        private val effect: android.graphics.RenderEffect by lazy {
+            val blur = android.graphics.RenderEffect.createBlurEffect(7f, 7f, Shader.TileMode.CLAMP)
+            val tone = android.graphics.ColorMatrix().apply {
+                setSaturation(0.6f)
+                postConcat(android.graphics.ColorMatrix(floatArrayOf(
+                    0.78f, 0f, 0f, 0f, 10f,
+                    0f, 0.78f, 0f, 0f, 9f,
+                    0f, 0f, 0.78f, 0f, 8f,
+                    0f, 0f, 0f, 1f, 0f,
+                )))
+            }
+            android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(tone), blur)
         }
-        a[0] = x; a[1] = y
-        b[0] = src.left; b[1] = src.top
-        val n = c.save()
-        clip.reset()
-        clip.addRoundRect(r, radius, radius, android.graphics.Path.Direction.CW)
-        c.clipPath(clip)
-        if (alpha < 255) c.saveLayerAlpha(r, alpha)
-        c.translate((b[0] - a[0]).toFloat(), (b[1] - a[1]).toFloat())
-        c.scale(SMALL.toFloat(), SMALL.toFloat())
-        c.drawRenderNode(node)
-        c.restoreToCount(n)
-        return true
-    }
 
-    private val clip = android.graphics.Path()
+        /** Draws the frost behind [host] into its rounded shape [r]; false where there's no sky behind it. */
+        fun draw(c: Canvas, host: android.view.View?, r: RectF, radius: Float, alpha: Int): Boolean {
+            if (host == null || !c.isHardwareAccelerated || alpha < 4 || skies.isEmpty()) return false
+            // The sky of the screen the panel is on (home's, or the alarm editor's), and where the panel
+            // sits on it as laid out (not where a slide or an entrance has it for now: the frost is
+            // recorded once, so it lines up once everything is at rest).
+            var x = 0
+            var y = 0
+            var v: android.view.View = host
+            var found: Frost? = null
+            while (true) {
+                val p = v.parent as? android.view.View ?: break
+                x += v.left; y += v.top
+                x -= p.scrollX; y -= p.scrollY
+                v = p
+                found = skies.firstOrNull { it.sky.parent === p }
+                if (found != null) break
+            }
+            val f = found ?: return false
+            a[0] = x - f.sky.left; a[1] = y - f.sky.top
+            val n = c.save()
+            clip.reset()
+            clip.addRoundRect(r, radius, radius, android.graphics.Path.Direction.CW)
+            c.clipPath(clip)
+            if (alpha < 255) c.saveLayerAlpha(r, alpha)
+            c.translate(-a[0].toFloat(), -a[1].toFloat())
+            c.scale(SMALL.toFloat(), SMALL.toFloat())
+            c.drawRenderNode(f.node)
+            c.restoreToCount(n)
+            return true
+        }
+    }
 }

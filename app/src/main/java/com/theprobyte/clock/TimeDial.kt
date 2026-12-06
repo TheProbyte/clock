@@ -33,6 +33,11 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bodyMedium; fontFeatureSettings = "tnum" }
     private val rf = RectF()
     private val clock = Motion.Clock()
+    private val dayRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val turn = android.graphics.Matrix()
+    private var shadedFor = -1f
 
     /** Which ring the thumb has: 1 the hours, 2 the minutes, 0 none. */
     private var grip = 0
@@ -169,23 +174,44 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
         val o = outer
         val hourR = o - 18 * d
         val minR = o * 0.58f
-        // The hours' ring: 24 ticks, every 6 named.
-        ring.strokeWidth = 34 * d
-        ring.color = Retro.withAlpha(Retro.INK, if (grip == 1) 0.09f else 0.05f)
-        c.drawCircle(cx, cy, hourR, ring)
+        val m = ((at % 1440f) + 1440f) % 1440f
+        if (shadedFor != o) {
+            shadedFor = o
+            // The day round the hours' ring: night at midnight (the top), dawn at 6, the sun's gold at noon, dusk at 6 PM.
+            val night = android.graphics.Color.parseColor("#3B3F8F")
+            val dawn = android.graphics.Color.parseColor("#E07A55")
+            val noon = android.graphics.Color.parseColor("#E9B949")
+            val dusk = android.graphics.Color.parseColor("#B65C8E")
+            val sweep = android.graphics.SweepGradient(cx, cy, intArrayOf(night, dawn, noon, dusk, night), floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f))
+            turn.setRotate(-90f, cx, cy)
+            sweep.setLocalMatrix(turn)
+            dayRing.shader = sweep
+            disc.shader = android.graphics.LinearGradient(0f, cy - minR, 0f, cy + minR, Retro.withAlpha(Retro.INK, 0.08f), Retro.withAlpha(Retro.INK, 0.02f), android.graphics.Shader.TileMode.CLAMP)
+            rim.shader = android.graphics.LinearGradient(0f, cy - minR, 0f, cy + minR, Retro.withAlpha(android.graphics.Color.WHITE, 0.3f), Retro.withAlpha(android.graphics.Color.WHITE, 0f), android.graphics.Shader.TileMode.CLAMP)
+        }
+        // The hours' ring: the day's colours, faint, brighter while held; 24 marks, every 6 named.
+        dayRing.strokeWidth = 34 * d
+        dayRing.alpha = if (grip == 1) 92 else 58
+        c.drawCircle(cx, cy, hourR, dayRing)
+        // The minutes' track, and the glass in the middle.
+        ring.strokeCap = Paint.Cap.BUTT
         ring.strokeWidth = 30 * d
-        ring.color = Retro.withAlpha(Retro.INK, if (grip == 2) 0.09f else 0.05f)
+        ring.color = Retro.withAlpha(Retro.INK, if (grip == 2) 0.10f else 0.055f)
         c.drawCircle(cx, cy, minR, ring)
+        val ir = minR - 17 * d
+        c.drawCircle(cx, cy, ir, disc)
+        rim.strokeWidth = 1.2f * d
+        c.drawCircle(cx, cy, ir, rim)
         small.textSize = 11 * d
         for (i in 0 until 24) {
             val a = Math.toRadians(i * 15.0 - 90.0)
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             if (i % 6 == 0) {
-                small.color = Retro.DIM
+                small.color = Retro.INK
                 val label = if (h24) i.toString().padStart(2, '0') else when (i) { 0 -> "12a"; 6 -> "6a"; 12 -> "12p"; else -> "6p" }
                 c.drawText(label, cx + ca * hourR, cy + sa * hourR + 4 * d, small)
             } else {
-                tick.color = Retro.withAlpha(Retro.INK, 0.25f)
+                tick.color = Retro.withAlpha(Retro.INK, 0.4f)
                 tick.strokeWidth = 2 * d
                 c.drawPoint(cx + ca * hourR, cy + sa * hourR, tick)
             }
@@ -194,28 +220,56 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
             val a = Math.toRadians(i * 6.0 - 90.0)
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             val long = i % 5 == 0
-            tick.color = Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.16f)
+            val passed = i <= (m % 60f).toInt()
+            tick.color = if (passed) Retro.withAlpha(Retro.MUSTARD, if (long) 0.95f else 0.6f) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.16f)
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
             val r1 = minR - (if (long) 8 else 5) * d
             val r2 = minR + (if (long) 8 else 5) * d
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r2, cy + sa * r2, tick)
         }
-        // Where it's set: a mustard knob on each ring (the minutes' knob turns smoothly while it moves).
-        val m = ((at % 1440f) + 1440f) % 1440f
+        // The minutes so far round their ring, and its knob.
         val ha = Math.toRadians((m / 60f) * 15.0 - 90.0)
         val ma = Math.toRadians((m % 60f) * 6.0 - 90.0)
         ring.strokeWidth = 4 * d
         ring.strokeCap = Paint.Cap.ROUND
-        ring.color = Retro.withAlpha(Retro.MUSTARD, 0.55f)
+        ring.color = Retro.withAlpha(Retro.MUSTARD, 0.6f)
         rf.set(cx - minR, cy - minR, cx + minR, cy + minR)
         c.drawArc(rf, -90f, (m % 60f) * 6f, false, ring)
+        val mx = cx + cos(ma).toFloat() * minR
+        val my = cy + sin(ma).toFloat() * minR
+        knob.color = Retro.withAlpha(Retro.MUSTARD, 0.22f)
+        c.drawCircle(mx, my, (if (grip == 2) 22 else 17) * d, knob)
         knob.color = Retro.MUSTARD
-        c.drawCircle(cx + cos(ha).toFloat() * hourR, cy + sin(ha).toFloat() * hourR, (if (grip == 1) 16 else 13) * d, knob)
-        c.drawCircle(cx + cos(ma).toFloat() * minR, cy + sin(ma).toFloat() * minR, (if (grip == 2) 14 else 11) * d, knob)
-        // The time, big.
+        c.drawCircle(mx, my, (if (grip == 2) 12 else 10) * d, knob)
+        // The hours' knob is the sky at that hour: a sun with rays by day, the moon by night.
+        val hx = cx + cos(ha).toFloat() * hourR
+        val hy = cy + sin(ha).toFloat() * hourR
+        val hr = (if (grip == 1) 16 else 13) * d
+        val hh = m / 60f
+        val dayK = when { hh < 5.5f || hh > 19f -> 0f; hh < 7f -> (hh - 5.5f) / 1.5f; hh > 17.5f -> (19f - hh) / 1.5f; else -> 1f }
+        val warm = Retro.blend(android.graphics.Color.parseColor("#9FB4E8"), android.graphics.Color.parseColor("#F6C453"), dayK)
+        knob.color = Retro.withAlpha(warm, 0.25f)
+        c.drawCircle(hx, hy, hr + 9 * d, knob)
+        if (dayK > 0.01f) {
+            tick.color = Retro.withAlpha(warm, dayK)
+            tick.strokeWidth = 2 * d
+            for (i in 0 until 8) {
+                val ra = i * Math.PI / 4 + m / 240.0
+                val ca = cos(ra).toFloat(); val sa = sin(ra).toFloat()
+                c.drawLine(hx + ca * (hr + 3 * d), hy + sa * (hr + 3 * d), hx + ca * (hr + 7 * d), hy + sa * (hr + 7 * d), tick)
+            }
+        }
+        knob.color = warm
+        c.drawCircle(hx, hy, hr, knob)
+        if (dayK < 0.99f) {
+            // The moon's dark side, coming over as night falls.
+            knob.color = Retro.withAlpha(Retro.BG, 1f - dayK)
+            c.drawCircle(hx + hr * 0.45f, hy - hr * 0.3f, hr * 0.85f, knob)
+        }
+        // The time, big, in the glass.
         big.typeface = Fonts.display
         big.color = Retro.INK
-        big.textSize = (minR * 0.62f).coerceAtMost(64 * d)
+        big.textSize = (minR * 0.6f).coerceAtMost(62 * d)
         val words = Words.hm(hour, minute, h24, suffix = false)
         c.drawText(words, cx, cy + big.textSize * 0.32f, big)
         small.color = Retro.DIM
@@ -253,6 +307,16 @@ class DaysRow(ctx: Context, var days: Int, private val onChange: (Int) -> Unit) 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (52 * d).toInt())
 
     private fun cellAt(x: Float) = (x / (width / 7f)).toInt().coerceIn(0, 6)
+
+    /** Every day at once (a quick choice under the row): each one turns, a beat after the one before. */
+    fun show(all: Int) {
+        if (all == days) return
+        days = all
+        val now = clock.nowMs
+        for (i in 0 until 7) lit[i].to(if (Days.has(days, order[i])) 1f else 0f, 28L * i, now)
+        contentDescription = "Repeats: " + Days.words(days, Words.weekStart(context))
+        animateNow()
+    }
 
     private fun set(i: Int, on: Boolean) {
         val bit = Days.bit(order[i])

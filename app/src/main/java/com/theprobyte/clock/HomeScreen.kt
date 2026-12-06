@@ -72,7 +72,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var room: Room
     private var built = false
     /** The moving sky behind it all, one per room. */
-    private val scene = Scene(context, this)
+    private val scene = Scene(context, this) { focusView(it) }
     /** The next room, built beside this one while a swipe brings it in (under the page, so the dock stays on top). */
     private val peekFrame = PeekFrame(context)
     private var peek: Room? = null
