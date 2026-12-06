@@ -139,7 +139,7 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.body; fontFeatureSettings = "tnum" }
     private val rf = RectF()
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (84 * d).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (88 * d).toInt())
 
     override fun onDraw(c: Canvas) {
         val t = Store.timer(context, id) ?: return
@@ -161,11 +161,11 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
         big.textSize = 38 * d
         big.color = if (t.ringing) Retro.BRICK else Retro.INK
         val words = if (t.ringing) "Done" else Words.span(left)
-        c.drawText(words, x, cy + 4 * d, big)
+        c.drawText(words, x, cy + 12 * d, big)
         small.textSize = 13.5f * d
         small.color = Retro.INK
         val name = t.label.ifEmpty { Words.length((t.total / 1000).toInt()) + " timer" }
-        c.drawText(name, x, cy - 26 * d, small)
+        c.drawText(name, x, cy - 30 * d, small)
         small.color = Retro.DIM
         val under = when {
             t.ringing -> "Rang at " + Words.clock(context, System.currentTimeMillis() - (el - t.endsAt).coerceAtLeast(0L))
@@ -173,7 +173,7 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
             left == t.total -> Words.length((t.total / 1000).toInt()) + ", ready"
             else -> "Paused"
         }
-        c.drawText(under, x, cy + 26 * d, small)
+        c.drawText(under, x, cy + 34 * d, small)
     }
 }
 
