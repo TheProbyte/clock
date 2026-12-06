@@ -266,7 +266,7 @@ class DaysRow(ctx: Context, var days: Int, private val onChange: (Int) -> Unit) 
             p.strokeWidth = 1.4f * d
             p.color = if (on) Retro.MUSTARD else Retro.withAlpha(Retro.INK, 0.22f)
             c.drawCircle(x, y, r, p)
-            t.color = if (on) Lens.on(Retro.MUSTARD) else Retro.INK
+            t.color = if (on) Retro.BG else Retro.INK
             c.drawText(Days.letter(day), x, y + 5 * d, t)
         }
     }
