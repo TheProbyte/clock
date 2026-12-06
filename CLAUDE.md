@@ -1,0 +1,102 @@
+# Chime: house rules
+
+Chime is a personal clock and alarm app for one person on one Android phone (Pixel, Android 13+), sideloaded. It
+lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (TheProbyte/vault), Notes'
+(TheProbyte/notes) and Crate's (TheProbyte/files) sibling: same look, same code habits. Read this before changing anything.
+
+## Build
+
+- GitHub Actions is the only compiler that ships. Every push runs `testReleaseUnitTest` and builds; pushes to
+  the default branch are also signed and published as `build-N` (versionCode = run number, versionName `0.1.N`,
+  the file `Chime-0.1.N.apk`).
+- Gradle never sees the signing key. The `build` job makes an unsigned APK with no secrets; the `release` job
+  signs it with `apksigner` (key from repo secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`),
+  deletes the key, and publishes with `gh`. Never commit a keystore, never add a fallback key, never add
+  signing to Gradle.
+- No third-party actions. GitHub's own actions are pinned to commit SHAs (keep the `# vX` comment).
+- Every dependency is checked against `gradle/verification-metadata.xml`. After changing dependencies,
+  regenerate it: `./gradlew --write-verification-metadata sha256 testReleaseUnitTest assembleRelease assembleDebug`.
+  The wrapper is pinned by `distributionSha256Sum`.
+- Fonts (Fraunces, Outfit, Space Mono, Righteous, Space Grotesk; all OFL) live in `app/src/main/assets/fonts/`.
+- CI boots an emulator and screenshots every screen over made-up alarms, timers and a stopwatch on every push
+  (job `screens`, artifact `screens`, plus `crashes.txt` and `frames.txt`); started by hand (workflow_dispatch) with
+  `shots`, it photographs only those. The hooks live only in `app/src/debug` (`DebugHooks`: `Store.useDemo`, memory
+  only; `DebugRing`: rings a made-up alarm or timer, `--es what ring_alarm|ring_timer|stop`, with the screen off first,
+  so the shot is the ringing screen as it comes over the lock screen); release builds get the no-op in
+  `app/src/release`. Add new screens to `.github/screens.sh`.
+- Local check (if an Android SDK is around): `./gradlew testReleaseUnitTest assembleRelease`.
+
+## Code
+
+- Plain Kotlin, one module, package `com.theprobyte.clock`. No Jetpack Compose, no AndroidX, no XML layouts.
+  No dependencies at all (JUnit and org.json for JVM tests only).
+- Custom Views drawn on Canvas. Paints, RectFs and Paths are made once and reused. Redraw only while
+  something is moving (`Spring` + `Motion.run`), or once a second while something counts. Use `Motion`'s springs
+  and `Buzz` kinds (ChimeApp.kt: SOFT, TICK, LONG, CONFIRM, REJECT, RISE), never new constants.
+- Comments say what the person sees. Text lives inline (no strings.xml beyond the app's name), in a short,
+  warm, plain voice: sentence case, no exclamation marks, numbers as digits. No dialogs: use the undo pill.
+- Every number that ticks or changes in place uses tabular figures (`fontFeatureSettings = "tnum"`).
+- Commits: small, one change each, message says what changed for the person using it.
+
+## Rules (these are not style; don't bend them)
+
+- Never miss an alarm:
+  - The next alarm is booked with `AlarmManager.setAlarmClock` (`Book.all`, `USE_EXACT_ALARM`), with the alarm
+    clock icon's tap opening the alarms. Every change books again; so do a restart (`LOCKED_BOOT_COMPLETED` and
+    `BOOT_COMPLETED`), a new time or time zone (`TIME_SET`, `TIMEZONE_CHANGED`), an update (`MY_PACKAGE_REPLACED`)
+    and every start of the app.
+  - Everything that rings is direct boot aware and everything it reads (alarms, timers, settings, the crash log)
+    lives in device-protected storage (`Disk`), so alarms ring after a restart before the phone is unlocked.
+  - Ringing is `RingService`: a foreground service (`systemExempted`, falling back to `mediaPlayback`), a wake
+    lock, the sound on the alarm stream (`USAGE_ALARM`) rising gently from about -40 dB (`Sounds.riseVolume`),
+    vibration as an alarm, and a notification whose full-screen intent brings `RingActivity` over the lock screen.
+  - If the chosen sound can't play, the phone's default alarm sound plays; if that can't either, Chime's own
+    chime (made in memory, it needs no file); if nothing can play, vibration alone. An alarm stream at 0 is raised
+    to half while it rings, and put back.
+  - After Settings' ring length (10 minutes) it stops by itself and leaves a "missed" notification.
+  - Settings › Ringing for sure (`Sure`) says what Android must allow (notifications, the full-screen ringing
+    screen) and opens the page to allow it; home shows a card while either is missing.
+- The ringing screen is the simplest screen: the time, huge; what's ringing; Snooze big and low; Stop as a
+  slide (`SlideToStop`). Back doesn't stop it.
+- Times: alarms are wall-clock times in the phone's zone, worked out afresh at each booking (`Next`): a time in
+  a spring-forward gap rings when the clocks land (2:30 → 3:30), a time that happens twice rings the first time,
+  skip passes over exactly one ring, a snooze rings first. Timers and the stopwatch run on `elapsedRealtime`
+  (a changed clock can't move them) with a wall-clock copy for after a restart. All of it has JVM tests
+  (`NextTest`, `ModelTest`, `WordsTest`); a change to `Next`, `Timer` or `Stopwatch` needs a test.
+- Internet is for updates only (`Updater`: this repo's GitHub releases, as Notes does). Chime never sends anything.
+- `allowBackup="false"`. Crash logs (`CrashLog`) hold stack traces only.
+- Thumb first: everything you press lives in a `Page`'s bottom dock or low on the screen; the top is for reading.
+  Destructive things are held (`HoldPill`, `HoldRound`, a held `MenuPop` row) and can be undone with the pill.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `MainActivity.kt` | The one activity for everything but ringing: a stack of `Screen`s on the house springs (`Way`: SLIDE, RISE, FADE), back gestures, the system pickers (`launchForData` for the ringtone picker), `note` (the pill), `takeIntent` → `Intents.take` |
+| `ChimeApp.kt`, `Prefs.kt` | Start-up (channels, booking), `Buzz` kinds, `CrashLog`, `BuildInfo`; settings in device-protected storage (`Disk`): snooze, rise, ring length, week start, 12 or 24 hours, timer presets, cities, look, the room home opens on |
+| `Model.kt` | `Alarm` (time, days as bits Monday = bit 0, name, sound, snooze, gentle, vibrate, `skip`: the one ring skipped, `snoozedTo`), `Days` (in words, in the week's order), `Next` (when an alarm rings next; `between` for the band), `Timer`, `Stopwatch` (laps, `extremes`: fastest and slowest); all plain JVM, as JSON |
+| `Store.kt` | Alarms, timers and the stopwatch in memory, written by one background writer in order (temp file, fsync, rename) to device-protected storage; every change books again and tells the screens (`listen`); `useDemo` for screenshots |
+| `Book.kt` | `Book.all`: the soonest alarm to `setAlarmClock` (with the ids due then), the 2-hour notice, the soonest timer (`ELAPSED_REALTIME_WAKEUP`); tidies stale skips and snoozes; `afterRestart` |
+| `RingService.kt` | `Ringing` (what's ringing now, `Rung`s), `RingService` (rings, snoozes, stops, times out as missed), the receivers: `RingReceiver`, `TimerReceiver`, `SoonReceiver`, `BootReceiver`, `ActionReceiver` (Dismiss early, +1 min, Stop, Lap, Pause) |
+| `Sounds.kt` | Chime's own sounds (chime, dawn, marimba, beeps), made on the phone as PCM; `Ringer` (the sound, its fallbacks, the gentle rise) |
+| `Notify.kt` | Notifications: ringing (full-screen intent), the 2-hour notice with Dismiss early, missed, timers running, the stopwatch |
+| `Alarms.kt` | What can be done to alarms (`Alarms`: turn, skip next, dismiss early, state in words) and timers (`Timers`: start, +1 min, reset, `doneWords`) |
+| `Intents.kt` | Being the phone's clock app: `IntentsActivity` takes SET_ALARM, SET_TIMER, DISMISS_ALARM, SNOOZE_ALARM, DISMISS_TIMER (quietly with `EXTRA_SKIP_UI`); SHOW_ALARMS and SHOW_TIMERS open MainActivity; Chime's own `*_INSIDE` actions from its notifications |
+| `Sure.kt` | Settings › Ringing for sure: the checks and how to allow each |
+| `HomeScreen.kt` | Home, low like Notes' board: the room's title to read at the top; a `Room` (alarms, timers, stopwatch, world clock) fills the rest; the dock: Settings, the rooms as glyph pills (`GlyphPill` in a `PillRow`), the big mustard button (what's new in that room). `AlarmsRoom`: "Next 24 hours", the `Band` (night shaded, now on the left, alarms as pins, a skipped one hollow, timers as dots), "sleep for 7 h 20 min if you go now", the alarms as cards two across (the next one lit; `OnDot` turns one on or off; hold: skip the next one, turn off, change, held Delete with undo) |
+| `EditorScreen.kt`, `TimeDial.kt` | An alarm, new or changed, rising from the bottom: `TimeDial` (outer ring hours, inner minutes, turned with the thumb and flicked to spin, landing on a minute), `DaysRow`, name, sound (the phone's alarm sound, Chime's own, or Android's ringtone picker), gentle rise, vibration, snooze; the dock: back (leaves it as it was, the pill offers Save), held Delete, Save |
+| `RingActivity.kt` | The ringing screen and `SlideToStop` |
+| `SettingsScreen.kt` | Settings as in Vault and Notes: the hub (the next alarm and Updates as cards, a glass tile per page, `SettingsIndex` search in the dock) and `SettingsPageScreen` per `SettingsPage` (Ringing, Days and hours, Ringing for sure, Look, Feel, Updates, Help) |
+| `Words.kt` | Times in words ("in 7 h 20 min", "6:30 AM", "4:12", "12:48.3"), 12 or 24 hours as Settings or the phone says, `Help.GESTURES` (Settings › Help: add new gestures there) |
+| `Updater.kt` | Notes' own updater, pointed at this repo |
+| `Dial.kt` | Vault's dial (a timer's countdown: `Countdown`) |
+| `Theme.kt`, `Ui.kt`, `Motion.kt`, `Spring.kt`, `Sheet.kt`, `Glyphs.kt`, `UndoPill.kt`, `Bits.kt`, `Smoothness.kt` | The house kit, from Notes: Bloom's palette (or the wallpaper's), fonts, `Glass`, `Lens`, `Page` (frosted dock, pull down to rest lower), `SpringScroll`, `Sheet`, `HoldPill`, `MenuPop` (with `Hold.attach`), `RoundButton`, `PillRow`, the undo pill, `EmptyMark`, the smoothness meter. Chime's own glyphs: TIMER, STOPWATCH, VIBRATE, SUN, MOON, SKIP, SNOOZE, FLAG, MUSIC |
+
+## Kotlin traps (each one broke Bloom at least once)
+
+- In a class with `init {}`, properties declared below the block are still null/0 while it runs. Declare above.
+- Two properties that refer to each other need explicit types ("recursive problem").
+- `super.x()` inside a lambda: wrap it in a private method.
+- An EditText reports its selection while it's still being built: listeners are set after.
+- `ViewPropertyAnimator` keeps `startDelay`: always `setStartDelay(0)`. A replaced animation never runs `withEndAction`.
+- Back needs `android:enableOnBackInvokedCallback="true"` (it's set).
