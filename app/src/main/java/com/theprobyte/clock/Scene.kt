@@ -289,13 +289,13 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
 
     private fun moon(c: Canvas, a: Float) = moon(c, a, width * 0.8f, height * 0.1f)
 
-    private fun moon(c: Canvas, a: Float, x: Float, y: Float) {
-        soft(c, x, y, 90 * d, Color.parseColor("#9FB4E8"), 0.1f * a)
+    private fun moon(c: Canvas, a: Float, x: Float, y: Float, k: Float = 1f) {
+        soft(c, x, y, 90 * d * k, Color.parseColor("#9FB4E8"), 0.1f * a)
         dot.color = Retro.withAlpha(Color.parseColor("#F4EBD8"), 0.9f * a)
-        c.drawCircle(x, y, 17 * d, dot)
+        c.drawCircle(x, y, 17 * d * k, dot)
         // The shadow side, in the night's own colour.
         dot.color = Retro.withAlpha(Retro.BG, a)
-        c.drawCircle(x + 8 * d, y - 5 * d, 15 * d, dot)
+        c.drawCircle(x + 8 * d * k, y - 5 * d * k, 15 * d * k, dot)
     }
 
     private fun drift(c: Canvas, t: Float, a: Float, n: Int, tone: Int, strength: Float, reach: Float) {
@@ -335,22 +335,28 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
         val dark = when { h < 5f || h > 21f -> 1f; h < 7f -> (7f - h) / 2f; h > 19f -> (h - 19f) / 2f; else -> 0f }
         if (dark > 0f) stars(c, t, a * dark, 46, 0.5f)
         if (dark < 1f) drift(c, t, a * (1f - dark), 3, Retro.INK, 0.045f, 0.2f)
-        // The alarm editor: the sun (or the moon) where it'll be at the time being set, along an arc over the top.
+        // The alarm editor: the sun (or the moon) where it'll be at the time being set, small, on an arc in the
+        // top right corner beside the title, clear of the dial (whose own knob is the sun or moon too).
         if (fixedHour != null) {
+            val left = width * 0.56f
+            val span = width * 0.36f
+            val ground = 104 * d
+            val rise = 52 * d
             val p = (h - 6f) / 12f
             if (p > -0.08f && p < 1.08f) {
-                val x = width * (0.1f + 0.8f * p)
-                val y = height * (0.34f - 0.24f * sin(PI.toFloat() * p.coerceIn(0f, 1f)))
+                val q = p.coerceIn(0f, 1f)
+                val x = left + span * p
+                val y = ground - rise * sin(PI.toFloat() * q)
                 val up = (minOf(p + 0.08f, 1.08f - p) / 0.2f).coerceIn(0f, 1f)
-                val warm = Retro.blend(Color.parseColor("#F08A4B"), Color.parseColor("#F6C453"), sin(PI.toFloat() * p.coerceIn(0f, 1f)))
-                soft(c, x, y, 120 * d, warm, 0.14f * a * up)
+                val warm = Retro.blend(Color.parseColor("#F08A4B"), Color.parseColor("#F6C453"), sin(PI.toFloat() * q))
+                soft(c, x, y, 70 * d, warm, 0.16f * a * up)
                 dot.color = Retro.withAlpha(Retro.blend(warm, Color.WHITE, 0.3f), 0.9f * a * up)
-                c.drawCircle(x, y, 18 * d, dot)
+                c.drawCircle(x, y, 11 * d, dot)
             } else {
                 val q = (((h - 18f) + 24f) % 24f) / 12f
-                val x = width * (0.1f + 0.8f * q)
-                val y = height * (0.3f - 0.2f * sin(PI.toFloat() * q.coerceIn(0f, 1f)))
-                moon(c, a, x, y)
+                val x = left + span * q
+                val y = ground - rise * sin(PI.toFloat() * q.coerceIn(0f, 1f))
+                moon(c, a, x, y, 0.65f)
             }
         }
     }
