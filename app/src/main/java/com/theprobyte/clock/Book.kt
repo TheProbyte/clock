@@ -110,10 +110,11 @@ object Book {
     /** The next alarm to ring, with when (for Settings and home). */
     fun nextAlarm(ctx: Context): Pair<Alarm, Long>? = Next.soonest(Store.alarms(ctx), System.currentTimeMillis(), ZoneId.systemDefault())
 
-    /** After a restart the phone's time-since-start begins again: running timers are found from the wall clock. */
+    /** After a restart the phone's time-since-start begins again: running timers and the stopwatch are found from the wall clock. */
     fun afterRestart(ctx: Context) {
         val elapsed = SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
+        if (Store.stopwatch(ctx).running) Store.editStopwatch(ctx) { it.afterRestart(elapsed, wall) }
         if (Store.timers(ctx).none { it.running }) return
         Store.editTimers(ctx, "restart") { l -> for (t in l) t.afterRestart(elapsed, wall) }
     }

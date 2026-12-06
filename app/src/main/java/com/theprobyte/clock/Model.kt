@@ -196,15 +196,22 @@ class Timer(
     }
 }
 
-/** The stopwatch: running from [startedAt] (elapsedRealtime) on top of [before], and its laps (the total at each). */
+/**
+ * The stopwatch: running from [startedAt] (elapsedRealtime) on top of [before], and its laps (the total at each).
+ * [startedWall] is the same moment on the wall clock, to carry it on after a restart.
+ */
 class Stopwatch(
     var running: Boolean = false,
     var startedAt: Long = 0L,
     var before: Long = 0L,
     val laps: MutableList<Long> = ArrayList(),
+    var startedWall: Long = 0L,
 ) {
     fun total(elapsed: Long): Long = before + if (running) elapsed - startedAt else 0L
-    fun start(elapsed: Long) { if (running) return; startedAt = elapsed; running = true }
+    fun start(elapsed: Long, wall: Long = System.currentTimeMillis()) { if (running) return; startedAt = elapsed; startedWall = wall; running = true }
+
+    /** After a restart the phone's time-since-start begins again: where it started comes from the wall clock. */
+    fun afterRestart(elapsed: Long, wall: Long) { if (running && startedWall > 0L) startedAt = elapsed - (wall - startedWall).coerceAtLeast(0L) }
     fun pause(elapsed: Long) { if (!running) return; before += elapsed - startedAt; running = false }
     fun reset() { running = false; before = 0L; startedAt = 0L; laps.clear() }
     fun lap(elapsed: Long) { if (total(elapsed) > 0L) laps.add(total(elapsed)) }
@@ -222,11 +229,11 @@ class Stopwatch(
     }
 
     fun toJson(): JSONObject = JSONObject().put("running", running).put("startedAt", startedAt).put("before", before)
-        .put("laps", JSONArray().apply { for (l in laps) put(l) })
+        .put("startedWall", startedWall).put("laps", JSONArray().apply { for (l in laps) put(l) })
 
     companion object {
         fun fromJson(o: JSONObject): Stopwatch {
-            val s = Stopwatch(o.optBoolean("running"), o.optLong("startedAt"), o.optLong("before"))
+            val s = Stopwatch(o.optBoolean("running"), o.optLong("startedAt"), o.optLong("before"), startedWall = o.optLong("startedWall"))
             o.optJSONArray("laps")?.let { for (i in 0 until it.length()) s.laps.add(it.getLong(i)) }
             return s
         }

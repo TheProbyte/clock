@@ -81,7 +81,7 @@ class ModelTest {
 
     @Test fun stopwatchLapsAndExtremes() {
         val s = Stopwatch()
-        s.start(1_000L)
+        s.start(1_000L, 0L)
         s.lap(61_000L)      // 60 s
         s.lap(106_000L)     // 45 s
         assertNull(s.extremes())   // only with 3 or more
@@ -90,7 +90,7 @@ class ModelTest {
         assertEquals(1 to 2, s.extremes())
         s.pause(200_000L)
         assertEquals(199_000L, s.total(999_999L))
-        s.start(300_000L)
+        s.start(300_000L, 0L)
         assertEquals(209_000L, s.total(310_000L))
         val back = Stopwatch.fromJson(s.toJson())
         assertEquals(s.toJson().toString(), back.toJson().toString())
@@ -99,9 +99,19 @@ class ModelTest {
         assertTrue(s.laps.isEmpty())
     }
 
+    @Test fun stopwatchAfterARestart() {
+        val s = Stopwatch()
+        s.start(9_000_000L, 2_000_000_000L)
+        s.lap(9_030_000L)
+        // Restarted 100 s of wall time later, with the phone's time since start back near 0.
+        s.afterRestart(5_000L, 2_000_100_000L)
+        assertEquals(100_000L, s.total(5_000L))
+        assertEquals(listOf(30_000L), s.laps)
+    }
+
     @Test fun equalLapsMarkNothing() {
         val s = Stopwatch()
-        s.start(0L)
+        s.start(0L, 0L)
         s.lap(10_000L); s.lap(20_000L); s.lap(30_000L)
         assertNull(s.extremes())
     }
