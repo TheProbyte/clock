@@ -80,9 +80,8 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
             bar.addView(HoldRound(context, Glyphs.G.TRASH, Retro.BRICK, 600L, { host.note("Hold to delete") }) { delete() },
                 LinearLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt()).apply { leftMargin = (10 * d).toInt() })
         }
-        save = LensButton(context)
-        save.swap("Save", Glyphs.G.CHECK)
-        save.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); keep() }
+        save = Ui.button(context, "Save", filled = true) { Buzz.buzz(it, Buzz.Kind.CONFIRM); keep() }
+        save.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
         bar.addView(save, LinearLayout.LayoutParams(0, (56 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
         page.dock.addView(bar, Ui.lp())
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
