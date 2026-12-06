@@ -17,12 +17,12 @@ import android.widget.TextView
 /**
  * Timers: as many at once as you like, each a card (a ring draining round the time left, its name, when
  * it ends; play or pause, +1 min, reset); one that's done glows brick with Stop. Under them, nearest the
- * thumb, the lengths you used last as chips (a tap starts one). The big button opens the keypad.
+ * thumb, "Start one": 6 lengths as tiles, 3 across, smallest first (the ones you used, then usual ones;
+ * a tap starts it, hold to take it away), and under them "Your own length", which opens the keypad.
  * Hold a card: rename, reset, held Delete (with undo).
  */
 class TimersRoom(home: HomeScreen) : Room(home) {
     override val title = "Timers"
-    override val plusSaid = "New timer"
     private val faces = ArrayList<TimerFace>()
 
     override fun aside(): String {
@@ -40,32 +40,54 @@ class TimersRoom(home: HomeScreen) : Room(home) {
 
     override fun second() { for (f in faces) f.invalidate() }
 
-    override fun plus(v: View) {
+    override fun create(v: View) {
         TimerSheet.open(host, home) { sec, label -> Timers.start(ctx, sec, label) }
     }
 
     override fun build(into: LinearLayout) {
         faces.clear()
         val timers = Store.timers(ctx)
-        if (timers.isEmpty()) {
-            val mark = EmptyMark(ctx).apply { glyph = Glyphs.G.TIMER }
-            into.addView(mark, Ui.lp(top = (12 * d).toInt()))
-            into.addView(Ui.text(ctx, "No timers", 17f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (8 * d).toInt()))
-            into.addView(Ui.text(ctx, "Tap a length below, or + for any", 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (18 * d).toInt()))
-            mark.breathe()
-        }
         // Done ones first, then running by when they end, then paused.
         val el = SystemClock.elapsedRealtime()
         val order = timers.sortedWith(compareBy<Timer>({ if (it.ringing) 0 else if (it.running) 1 else 2 }, { it.remaining(el) }))
         for (t in order) into.addView(card(t), Ui.lp(bottom = (10 * d).toInt()))
 
-        val presets = ChimeApp.prefs(ctx).presets
-        if (presets.isNotEmpty()) {
-            into.addView(Ui.label(ctx, "Start one").apply { setPadding((4 * d).toInt(), 0, 0, 0) }, Ui.lp(top = (6 * d).toInt(), bottom = (8 * d).toInt()))
-            val flow = Flow(ctx, (8 * d).toInt(), (8 * d).toInt())
-            for (sec in presets) flow.addView(Chip(ctx, Words.length(sec), Glyphs.G.TIMER) { Timers.start(ctx, sec); Buzz.buzz(home, Buzz.Kind.CONFIRM) })
-            into.addView(flow, Ui.lp(bottom = (6 * d).toInt()))
+        into.addView(Ui.label(ctx, "Start one").apply { setPadding((4 * d).toInt(), 0, 0, 0) }, Ui.lp(top = ((if (timers.isEmpty()) 4 else 8) * d).toInt(), bottom = (8 * d).toInt()))
+        for (row in lengths().chunked(3)) {
+            val line = Ui.hbox(ctx)
+            for ((i, sec) in row.withIndex()) {
+                val tile = LengthTile(ctx, sec)
+                tile.setOnClickListener {
+                    Buzz.buzz(it, Buzz.Kind.CONFIRM)
+                    Timers.start(ctx, sec)
+                }
+                Hold.attach(tile) { _, _ -> tileMenu(tile, sec) }
+                line.addView(tile, LinearLayout.LayoutParams(0, (78 * d).toInt(), 1f).apply { if (i > 0) leftMargin = (10 * d).toInt() })
+            }
+            for (k in row.size until 3) line.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = (10 * d).toInt() })
+            into.addView(line, Ui.lp(bottom = (10 * d).toInt()))
         }
+        into.addView(AddTile(ctx, "Your own length") { create(it) }.apply { across = true }, Ui.lp(bottom = (4 * d).toInt()))
+    }
+
+    /** 6 lengths: the ones you used (newest 6), filled up with usual ones; smallest first. */
+    private fun lengths(): List<Int> {
+        val used = ChimeApp.prefs(ctx).presets
+        val usual = listOf(60, 180, 300, 600, 900, 1500, 1800, 3600)
+        return (used + usual.filter { it !in used }).take(6).sorted()
+    }
+
+    private fun tileMenu(anchor: View, sec: Int): Held {
+        val prefs = ChimeApp.prefs(ctx)
+        val rows = listOf(MenuPop.Row("Take away", Glyphs.G.CLOSE, Retro.BRICK) {
+            val before = prefs.presets
+            prefs.presets = before.filter { it != sec }
+            // A usual one taken away is kept out by putting the next usual one ahead of it.
+            if (sec !in before) prefs.presets = (lengths().filter { it != sec }).take(6)
+            home.refresh()
+            host.undo.show(Words.length(sec) + " taken away") { prefs.presets = before; home.refresh() }
+        })
+        return MenuPop(ctx, anchor, rows, host::note, beside = true).also { it.open(home) }
     }
 
     private fun card(t: Timer): View {
@@ -245,5 +267,39 @@ object TimerSheet {
         screen.addView(s, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         s.open()
         return s
+    }
+}
+
+/** A length to start with a tap: the number big, what it counts under it ("5" over "min"). */
+@SuppressLint("ViewConstructor")
+class LengthTile(ctx: Context, sec: Int) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum"; typeface = Fonts.display }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bodyMedium }
+    private val number: String
+    private val unit: String
+
+    init {
+        val h = sec / 3600; val m = (sec / 60) % 60; val s = sec % 60
+        when {
+            sec < 60 -> { number = "$s"; unit = "sec" }
+            sec < 3600 && s == 0 -> { number = "$m"; unit = "min" }
+            sec < 3600 -> { number = "$m:${s.toString().padStart(2, '0')}"; unit = "min" }
+            m == 0 && s == 0 -> { number = "$h"; unit = if (h == 1) "hour" else "hours" }
+            else -> { number = "$h:${m.toString().padStart(2, '0')}"; unit = "hours" }
+        }
+        background = Glass(20 * d, d)
+        contentDescription = "Start a " + Words.length(sec) + " timer"
+        isClickable = true
+        Ui.pressable(this, 0.94f)
+    }
+
+    override fun onDraw(c: Canvas) {
+        big.textSize = 28 * d
+        big.color = Retro.INK
+        c.drawText(number, width / 2f, height / 2f + 4 * d, big)
+        small.textSize = 12 * d
+        small.color = Retro.DIM
+        c.drawText(unit, width / 2f, height / 2f + 24 * d, small)
     }
 }
