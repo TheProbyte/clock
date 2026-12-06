@@ -74,8 +74,9 @@ class TimersRoom(home: HomeScreen) : Room(home) {
     fun demoLift(k: Float) {
         val dl = dial ?: return
         val id = Timers.onDial.takeIf { it != 0L } ?: return
-        lift(id, dl.shape()) { Timers.onDial = 0L }
-        home.postDelayed({ ghost?.hold(k) }, 120L)
+        // Shown even with the phone's animations off (as the screenshots' emulator has them).
+        lift(id, dl.shape(), force = true) { Timers.onDial = 0L }
+        ghost?.hold(k)
     }
 
     private val actions = object : TimerDial.Acts {
@@ -181,9 +182,9 @@ class TimersRoom(home: HomeScreen) : Room(home) {
      * Timer [id] leaves the dial as glass ([from], where the dial drew it) and glides up into its bar: [change]
      * takes it off the dial (or puts the next one on), the bars make room, and the glass lands on its bar.
      */
-    private fun lift(id: Long, from: TimerDial.Shape, change: () -> Unit) {
+    private fun lift(id: Long, from: TimerDial.Shape, force: Boolean = false, change: () -> Unit) {
         val dl = dial
-        if (dl == null || !Motion.on || !home.isAttachedToWindow) { change(); fill(true); return }
+        if (dl == null || (!Motion.on && !force) || !home.isAttachedToWindow) { change(); fill(true); return }
         ghost?.land()
         val at = FloatArray(2)
         spot(dl, at, laid = false)
