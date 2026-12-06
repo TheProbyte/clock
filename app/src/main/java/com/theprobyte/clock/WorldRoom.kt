@@ -35,7 +35,7 @@ class WorldRoom(home: HomeScreen) : Room(home) {
             ask(into, Glyphs.G.GLOBE, "No cities yet", "Tap the globe to add one")
             return
         }
-        for ((i, c) in cities.withIndex()) into.addView(card(c, i, cities.size), Ui.lp(bottom = (10 * d).toInt()))
+        for ((i, c) in cities.withIndex()) into.addView(card(c, i, cities.size), Ui.lp(bottom = (8 * d).toInt()))
         into.addView(AddTile(ctx, "Add a city") { create(it) }.apply { across = true; least = (58 * d).toInt() }, Ui.lp(bottom = (4 * d).toInt()))
     }
 
@@ -47,10 +47,10 @@ class WorldRoom(home: HomeScreen) : Room(home) {
         val box = Ui.vbox(ctx)
         val tint = when (light) { Cities.Light.DAY -> Retro.MUSTARD; Cities.Light.DUSK -> Retro.ORANGE; Cities.Light.NIGHT -> Retro.TEAL }
         box.background = Glass(24 * d, d).apply { glow = Retro.withAlpha(tint, 0.5f); glowX = 38 * d; glowY = 36 * d }
-        box.setPadding((14 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (14 * d).toInt())
+        box.setPadding((14 * d).toInt(), (11 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
         val r = Ui.hbox(ctx)
         r.gravity = Gravity.CENTER_VERTICAL
-        r.addView(SkyDot(ctx, c, now), LinearLayout.LayoutParams((50 * d).toInt(), (50 * d).toInt()).apply { rightMargin = (14 * d).toInt() })
+        r.addView(SkyDot(ctx, c, now), LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()).apply { rightMargin = (14 * d).toInt() })
         val col = Ui.vbox(ctx)
         col.addView(Ui.text(ctx, c.name, 17f, Fonts.bodyMedium, Retro.INK).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
         val dayGap = ChronoUnit.DAYS.between(Instant.ofEpochMilli(now).atZone(here).toLocalDate(), Instant.ofEpochMilli(now).atZone(there).toLocalDate())
@@ -62,11 +62,11 @@ class WorldRoom(home: HomeScreen) : Room(home) {
         val h24 = Words.h24(ctx)
         val timeBox = Ui.hbox(ctx)
         timeBox.gravity = Gravity.BOTTOM
-        timeBox.addView(Ui.text(ctx, Words.hm(t.hour, t.minute, h24, suffix = false), 34f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false })
+        timeBox.addView(Ui.text(ctx, Words.hm(t.hour, t.minute, h24, suffix = false), 31f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false })
         if (!h24) timeBox.addView(Ui.text(ctx, Words.ampm(t.hour), 12f, Fonts.bodyMedium, Retro.DIM), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = (4 * d).toInt(); bottomMargin = (4 * d).toInt() })
         r.addView(timeBox)
         box.addView(r)
-        box.addView(DayLine(ctx, c, now), Ui.lp(top = (12 * d).toInt()))
+        box.addView(DayLine(ctx, c, now), Ui.lp(top = (8 * d).toInt()))
         box.contentDescription = "${c.name}, ${Words.hm(t.hour, t.minute, h24)}, ${Cities.apart(now, there, here)}$day, " +
             when (light) { Cities.Light.DAY -> "day"; Cities.Light.DUSK -> "dusk"; Cities.Light.NIGHT -> "night" }
         box.isClickable = true
