@@ -690,22 +690,27 @@ class Band(ctx: Context) : View(ctx) {
             c.drawRect(nowX - 0.5f * d, my + 12 * d, nowX + 0.5f * d, ny - 6 * d, p)
         }
 
-        // Sunrise and sunset, where they happen: each beside its crossing, on the night side.
-        words.textSize = 11 * d
+        // Sunrise and sunset along the top, each over where it happens, a dotted line down to its crossing.
         if (sun) {
-            words.color = Retro.DIM
-            val upW = words.measureText(Words.clock(context, rise))
-            val downW = words.measureText(Words.clock(context, set))
-            words.textAlign = Paint.Align.LEFT
-            val rx = (x(rise) - 6 * d - upW).coerceAtLeast(l)
-            c.drawText(Words.clock(context, rise), rx, hz - 7 * d, words)
-            words.textAlign = Paint.Align.LEFT
-            val sx = (x(set) + 6 * d).coerceAtMost(r - downW)
-            c.drawText(Words.clock(context, set), sx, hz - 7 * d, words)
-            words.textSize = 10 * d
-            words.color = Retro.FAINT
-            c.drawText("Sunrise", rx, hz - 21 * d, words)
-            c.drawText("Sunset", sx, hz - 21 * d, words)
+            for ((t, name) in listOf(rise to "Sunrise", set to "Sunset")) {
+                val tx = x(t)
+                val time = Words.clock(context, t)
+                words.textSize = 11 * d
+                val w = maxOf(words.measureText(time), words.measureText(name))
+                val lx = (tx - w / 2).coerceIn(l, r - w)
+                words.textAlign = Paint.Align.LEFT
+                words.color = Retro.FAINT
+                words.textSize = 10 * d
+                c.drawText(name, lx, 20 * d, words)
+                words.textSize = 11 * d
+                words.color = Retro.DIM
+                c.drawText(time, lx, 34 * d, words)
+                line.pathEffect = dash
+                line.strokeWidth = 1 * d
+                line.color = Retro.withAlpha(Retro.INK, 0.14f)
+                c.drawLine(tx, 42 * d, tx, hz - 4 * d, line)
+                line.pathEffect = null
+            }
         }
 
         // A few hours along the bottom.
