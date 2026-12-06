@@ -3,6 +3,7 @@ package com.theprobyte.clock
 import android.annotation.SuppressLint
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import java.time.ZoneId
@@ -113,8 +114,8 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
         buzz.setOnClickListener { Buzz.buzz(it, Buzz.Kind.SOFT); a.vibrate = !a.vibrate; buzz.on = a.vibrate; buzz.retell(buzzWords()) }
         for (pair in listOf(soundTile to snoozeTile, gentle to buzz)) {
             val r = Ui.hbox(context)
-            r.addView(pair.first, LinearLayout.LayoutParams(0, (88 * d).toInt(), 1f))
-            r.addView(pair.second, LinearLayout.LayoutParams(0, (88 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
+            r.addView(pair.first, LinearLayout.LayoutParams(0, (80 * d).toInt(), 1f))
+            r.addView(pair.second, LinearLayout.LayoutParams(0, (80 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
             c.addView(r, Ui.lp(bottom = (10 * d).toInt()))
         }
 
@@ -130,6 +131,18 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
         bar.addView(save, LinearLayout.LayoutParams(0, (56 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
         page.dock.addView(bar, Ui.lp())
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
+        // The dial gives way, once, so the days, the name and the four tiles fit above the dock without scrolling.
+        viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                viewTreeObserver.removeOnPreDrawListener(this)
+                val room = page.scroll.height - page.scroll.paddingTop - page.scroll.paddingBottom
+                val over = c.height - room
+                if (room <= 0 || over <= 0) return true
+                dial.most = (dial.height - over).coerceAtLeast((240 * d).toInt())
+                dial.requestLayout()
+                return false
+            }
+        })
         told()
     }
 

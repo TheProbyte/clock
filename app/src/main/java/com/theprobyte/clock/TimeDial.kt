@@ -63,9 +63,12 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
 
     private fun said() = "Time, " + Words.hm(hour, minute, h24) + ". Turn the outer ring for hours, the inner for minutes"
 
+    /** At most this tall: the editor shrinks it so everything under it fits above the dock. */
+    var most = Int.MAX_VALUE
+
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        val side = minOf(width, (340 * d).toInt())
+        val side = minOf(width, (340 * d).toInt(), most)
         setMeasuredDimension(width, side)
     }
 
