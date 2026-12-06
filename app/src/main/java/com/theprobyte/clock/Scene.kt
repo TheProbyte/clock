@@ -144,6 +144,22 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
         if (!a && was >= 0 && k.value >= 1f) was = -1
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         val all = shown.value.coerceIn(0f, 1f)
+        if (c.isHardwareAccelerated) {
+            // Drawn once into a node: shown here, and again small, blurred and dimmed for the frosted panels over it.
+            skyNode.setPosition(0, 0, width, height)
+            val sc = skyNode.beginRecording()
+            sky(sc, t, all)
+            skyNode.endRecording()
+            c.drawRenderNode(skyNode)
+            Frost.update(this, skyNode)
+        } else sky(c, t, all)
+        val alive = Motion.on && isShown && home.host.top() === home
+        if (alive || a || b) postInvalidateOnAnimation() else clock.rest()
+    }
+
+    private val skyNode = android.graphics.RenderNode("sky")
+
+    private fun sky(c: Canvas, t: Float, all: Float) {
         if (other >= 0) {
             draw(c, now, t, all * (1f - otherK))
             draw(c, other, t, all * otherK)
@@ -151,8 +167,11 @@ class Scene(ctx: Context, private val home: HomeScreen) : View(ctx) {
             if (was >= 0) draw(c, was, t, all * (1f - k.value.coerceIn(0f, 1f)))
             draw(c, now, t, all * (if (was >= 0) k.value.coerceIn(0f, 1f) else 1f))
         }
-        val alive = Motion.on && isShown && home.host.top() === home
-        if (alive || a || b) postInvalidateOnAnimation() else clock.rest()
+    }
+
+    override fun onDetachedFromWindow() {
+        Frost.forget(this)
+        super.onDetachedFromWindow()
     }
 
     private fun draw(c: Canvas, room: Int, t: Float, a: Float) {
