@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 
 /** Children in rows that wrap, like words: chips under a note's title, swatches, label pills. */
 class Flow(ctx: Context, private val gapX: Int, private val gapY: Int) : ViewGroup(ctx) {
@@ -378,5 +379,32 @@ class AddTile(ctx: Context, private val words: String, onTap: (View) -> Unit) : 
         Glyphs.draw(c, Glyphs.G.PLUS, px, py, 17 * d, ink)
         if (across) c.drawText(words, px + 23 * d + tw / 2f, py + 5 * d, text)
         else c.drawText(words, width / 2f, py + 38 * d, text)
+    }
+}
+
+/**
+ * What there is to know about something, for the top of a menu opened by holding it (as Pane's widgets
+ * do): a title, a line under it, and facts two across, each its value over a quiet word.
+ */
+object Facts {
+    fun view(ctx: Context, title: String, sub: String?, facts: List<Pair<String, String>>, accent: Int = Retro.MUSTARD): View {
+        val d = ctx.resources.displayMetrics.density
+        val box = Ui.vbox(ctx)
+        box.setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+        box.addView(Ui.text(ctx, title, 17f, Fonts.bodyMedium, Retro.INK).apply { fontFeatureSettings = "tnum"; maxLines = 2 })
+        if (!sub.isNullOrEmpty()) box.addView(Ui.text(ctx, sub, 13f, Fonts.body, accent).apply { fontFeatureSettings = "tnum"; maxLines = 2 }, Ui.lp(top = (1 * d).toInt()))
+        for (pair in facts.chunked(2)) {
+            val line = Ui.hbox(ctx)
+            for ((value, word) in pair) {
+                val cell = Ui.vbox(ctx)
+                cell.addView(Ui.text(ctx, value, 16f, Fonts.bodyMedium, Retro.INK).apply { fontFeatureSettings = "tnum"; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END })
+                cell.addView(Ui.text(ctx, word, 11.5f, Fonts.body, Retro.DIM).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END })
+                line.addView(cell, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            }
+            if (pair.size == 1) line.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+            box.addView(line, Ui.lp(top = (10 * d).toInt()))
+        }
+        box.contentDescription = title + ". " + (sub?.let { "$it. " } ?: "") + facts.joinToString(". ") { "${it.second} ${it.first}" }
+        return box
     }
 }

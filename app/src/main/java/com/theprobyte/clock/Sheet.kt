@@ -928,7 +928,8 @@ object Hold {
  */
 class MenuPop(ctx: Context, private val anchor: View, rows: List<Row>, private val note: (String) -> Unit,
               private val onClosed: () -> Unit = {}, tiles: List<Row> = emptyList(),
-              private val beside: Boolean = false, private val grid: Boolean = false) : FrameLayout(ctx), Held {
+              private val beside: Boolean = false, private val grid: Boolean = false,
+              header: View? = null) : FrameLayout(ctx), Held {
     /** [detail] is said quietly on the right (a count); [on] is where you are now; [gap] draws a rule above it. */
     class Row(val label: String, val glyph: Glyphs.G, val color: Int = Retro.INK, val holdMs: Long = 0L,
               val detail: String? = null, val on: Boolean = false, val gap: Boolean = false, val run: () -> Unit)
@@ -955,6 +956,14 @@ class MenuPop(ctx: Context, private val anchor: View, rows: List<Row>, private v
         // Nearly solid: whatever is under it (cards, words) mustn't read through the rows.
         card.background = Glass(24 * d, d, Retro.withAlpha(Retro.SHEET, 0.985f), Glass.Depth.FLOAT)
         card.setPadding((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
+        // Held for details: what there is to know about it at the top ([Facts]), what can be done under it.
+        if (header != null) {
+            card.addView(header, LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
+            lines.add(header)
+            if (rows.isNotEmpty() || tiles.isNotEmpty()) card.addView(View(ctx).apply { setBackgroundColor(Retro.withAlpha(Retro.INK, 0.08f)) }, LinearLayout.LayoutParams(Ui.MATCH, d.toInt().coerceAtLeast(1)).apply {
+                topMargin = (2 * d).toInt(); bottomMargin = (4 * d).toInt(); leftMargin = (14 * d).toInt(); rightMargin = (14 * d).toInt()
+            })
+        }
         if (tiles.isNotEmpty()) {
             val strip = Ui.hbox(ctx)
             strip.clipChildren = false
@@ -1018,7 +1027,7 @@ class MenuPop(ctx: Context, private val anchor: View, rows: List<Row>, private v
             lines.add(sv)
         }
         card.alpha = 0f
-        addView(card, LayoutParams(((if (grid) 320 else if (tiles.isEmpty()) 232 else 292) * d).toInt(), Ui.WRAP))
+        addView(card, LayoutParams(((if (grid) 320 else if (header != null) 300 else if (tiles.isEmpty()) 232 else 292) * d).toInt(), Ui.WRAP))
     }
 
     /** Opens over [parent] (a full-screen layer), springing out of the anchor. */
