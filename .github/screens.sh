@@ -85,7 +85,9 @@ low_shot() {
   snap "${1}_low"
 }
 
-"$A" shell am start -n $P/.MainActivity > /dev/null
+# The first open names a shot too: the hooks switch to the plain fade, and the emulator's software graphics
+# die on the eased one (it did, three runs in a row, on a plain first open).
+"$A" shell am start -n $P/.MainActivity --es shot home > /dev/null
 sleep 6
 
 # Only the screens asked for (SHOTS="home ring"), each given the longest wait any needs.
