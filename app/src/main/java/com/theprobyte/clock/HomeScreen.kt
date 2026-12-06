@@ -74,6 +74,12 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** The moving sky behind it all, one per room. */
     private val scene = Scene(context, this) { focusView(it) }
     /** The next room, built beside this one while a swipe brings it in (under the page, so the dock stays on top). */
+    /**
+     * Which room is showing (0 alarms, 1 weather, 2 stopwatch, 3 timers, 4 world clock). Kept apart from the
+     * dock's pill, which moves on the moment a swipe is let go, while the page is still on its way.
+     */
+    private var shown = 0
+    val current: Int get() = shown
     private val peekFrame = PeekFrame(context)
     private var peek: Room? = null
     private var peekAt = -1
@@ -127,6 +133,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val start = ChimeApp.prefs(context).room.coerceIn(0, 4)
+        shown = start
         room = make(start)
         rooms.choose(start, animate = false)
         scene.start(start)
@@ -143,12 +150,10 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         else -> AlarmsRoom(this)
     }
 
-    /** Which room is showing (0 alarms, 1 weather, 2 stopwatch, 3 timers, 4 world clock). */
-    val current: Int get() = rooms.chosen
 
     /** Goes to room [i] at once (from outside: a notification, a shortcut); [animate]: its words come in. */
     fun go(i: Int, animate: Boolean = true) {
-        if (i == rooms.chosen && built) return
+        if (i == shown && built) return
         slideRun?.cancel()
         dropPeek()
         page.content.translationX = 0f
@@ -160,6 +165,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     private fun swap(i: Int) {
         room.gone()
+        shown = i
         ChimeApp.prefs(context).room = i
         room = make(i)
         scene.to(i)
@@ -316,6 +322,9 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** Screenshots: held mid-swipe, [f] of the way to the next room. */
     fun demoSwipe(f: Float) = put(-width * f)
 
+    /** Screenshots: a swipe to the next room let go [f] of the way, landing as a finger's would. */
+    fun demoLetGo(f: Float) { put(-width * f); finish(current + 1, 0f) }
+
     /** Builds room [i] beside the page, laid out as the page's own words are, so it lands exactly where it'll stay. */
     private fun makePeek(i: Int) {
         dropPeek()
@@ -352,6 +361,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** Let go short of halfway (and not flicked): both glide back, and the room that came in is let go. */
     private fun settleBack(v: Float = 0f) {
         slideRun?.cancel()
+        // A slide caught by the finger and brought back: the pill comes back too.
+        if (rooms.chosen != shown) rooms.choose(shown, true)
         val s = Motion.sheet(page.content.translationX)
         s.snap(page.content.translationX, v)
         s.to(0f)
@@ -382,6 +393,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val b = peekBody ?: return go(i)
         room.gone()
         ChimeApp.prefs(context).room = i
+        shown = i
         room = r
         titleView.text = peekTitle?.text
         aside.text = peekAside?.text
@@ -399,6 +411,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** To room [i] (a dock pill, Back): the two pages slide across as a swipe would carry them. */
     fun slideTo(i: Int, from: Float) {
         if (i == current) { settleBack(); return }
+        val slid = page.content.translationX
         slideRun?.cancel()
         if (abs(i - current) == 1) { makePeek(i); finish(i, 0f); return }
         // Further than the next room: it's built beside this one all the same, and slides in.
@@ -406,7 +419,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         rooms.choose(i, true)
         val w = width.toFloat().coerceAtLeast(1f)
         val goal = if (i > current) -w else w
-        val s = Motion.sheet(from)
+        // Caught mid-slide, it goes on from where the page is.
+        val s = Motion.sheet(if (slid != 0f) slid else from)
         s.to(goal)
         slideRun = Motion.run(this, s, { x ->
             val dx = if (goal < 0) x.coerceIn(goal, 0f) else x.coerceIn(0f, goal)
@@ -438,7 +452,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     }
 
     override fun onBack(): Boolean {
-        if (rooms.chosen != 0) { slideTo(0, 0f); return true }
+        if (shown != 0) { slideTo(0, 0f); return true }
         return false
     }
 }

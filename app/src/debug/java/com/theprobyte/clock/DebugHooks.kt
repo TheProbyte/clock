@@ -78,6 +78,7 @@ object DebugHooks {
             }
             "weather" -> home(a, 1)
             "swipe_mid" -> { val h = home(a, 2); h.postDelayed({ h.demoSwipe(0.45f) }, 900) }
+            "swipe_land" -> { val h = home(a, 2); h.postDelayed({ h.demoLetGo(0.45f) }, 900) }
             "band_held" -> { val h = home(a, 0); h.postDelayed({ h.roomAs<AlarmsRoom>()?.demoDay() }, 900) }
             "weather_held" -> { val h = home(a, 1); h.postDelayed({ h.roomAs<WeatherRoom>()?.demoHold() }, 900) }
             "stopwatch_held" -> { val h = home(a, 2); h.postDelayed({ h.roomAs<StopwatchRoom>()?.demoHold() }, 900) }
