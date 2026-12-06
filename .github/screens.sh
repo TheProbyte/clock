@@ -101,7 +101,7 @@ if [ -n "${SHOTS:-}" ]; then
   crashes
   exit 0
 fi
-for s in first home home_empty editor editor_new settings settings_ringing settings_time settings_sure settings_look settings_feel settings_updates settings_help settings_search; do
+for s in first home home_empty editor editor_new timers timer_new stopwatch world cities settings settings_ringing settings_time settings_sure settings_look settings_feel settings_updates settings_help settings_search; do
   shot "$s"
 done
 low_shot home

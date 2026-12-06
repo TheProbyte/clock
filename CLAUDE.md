@@ -62,7 +62,7 @@ lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (Th
   a spring-forward gap rings when the clocks land (2:30 → 3:30), a time that happens twice rings the first time,
   skip passes over exactly one ring, a snooze rings first. Timers and the stopwatch run on `elapsedRealtime`
   (a changed clock can't move them) with a wall-clock copy for after a restart. All of it has JVM tests
-  (`NextTest`, `ModelTest`, `WordsTest`); a change to `Next`, `Timer` or `Stopwatch` needs a test.
+  (`NextTest`, `ModelTest`, `WordsTest`, `CitiesTest`); a change to `Next`, `Timer` or `Stopwatch` needs a test.
 - Internet is for updates only (`Updater`: this repo's GitHub releases, as Notes does). Chime never sends anything.
 - `allowBackup="false"`. Crash logs (`CrashLog`) hold stack traces only.
 - Thumb first: everything you press lives in a `Page`'s bottom dock or low on the screen; the top is for reading.
@@ -85,6 +85,9 @@ lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (Th
 | `Sure.kt` | Settings › Ringing for sure: the checks and how to allow each |
 | `HomeScreen.kt` | Home, low like Notes' board: the room's title to read at the top; a `Room` (alarms, timers, stopwatch, world clock) fills the rest; the dock: Settings, the rooms as glyph pills (`GlyphPill` in a `PillRow`), the big mustard button (what's new in that room). `AlarmsRoom`: "Next 24 hours", the `Band` (night shaded, now on the left, alarms as pins, a skipped one hollow, timers as dots), "sleep for 7 h 20 min if you go now", the alarms as cards two across (the next one lit; `OnDot` turns one on or off; hold: skip the next one, turn off, change, held Delete with undo) |
 | `EditorScreen.kt`, `TimeDial.kt` | An alarm, new or changed, rising from the bottom: `TimeDial` (outer ring hours, inner minutes, turned with the thumb and flicked to spin, landing on a minute), `DaysRow`, name, sound (the phone's alarm sound, Chime's own, or Android's ringtone picker), gentle rise, vibration, snooze; the dock: back (leaves it as it was, the pill offers Save), held Delete, Save |
+| `TimersRoom.kt` | Timers: a card each (`TimerFace`: a ring draining round the time left, brick in the last 10 seconds and once done; play or pause, +1 min, reset; done: Stop), the lengths used last as chips (a tap starts one), `TimerSheet` (a keypad low in a sheet, digits filling from the right, a name, Start); hold a card: rename, reset, held Delete with undo |
+| `StopwatchRoom.kt` | The stopwatch: `WatchFace` (60 ticks lit round as the seconds go, the time in hundredths), laps newest first (fastest teal, slowest brick, once there are 3); the big button starts and pauses, Lap and Reset (undone with the pill) just above the dock |
+| `WorldRoom.kt`, `Cities.kt` | The world clock: your cities (Settings keeps their ids), each with its time, hours ahead or behind, tomorrow or yesterday, and a sun, dusk or moon (`Cities.light`, the sun's height worked out on the phone); hold: move up or down, take away (undo); `CityScreen` adds one, found by typing in the dock. `Cities.ALL` is bundled (name, country, zone, where it is) |
 | `RingActivity.kt` | The ringing screen and `SlideToStop` |
 | `SettingsScreen.kt` | Settings as in Vault and Notes: the hub (the next alarm and Updates as cards, a glass tile per page, `SettingsIndex` search in the dock) and `SettingsPageScreen` per `SettingsPage` (Ringing, Days and hours, Ringing for sure, Look, Feel, Updates, Help) |
 | `Words.kt` | Times in words ("in 7 h 20 min", "6:30 AM", "4:12", "12:48.3"), 12 or 24 hours as Settings or the phone says, `Help.GESTURES` (Settings › Help: add new gestures there) |

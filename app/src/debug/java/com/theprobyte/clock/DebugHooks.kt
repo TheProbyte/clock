@@ -43,7 +43,11 @@ object DebugHooks {
             laps.addAll(listOf(61_800L, 118_400L, 183_100L))
         }
         Store.useDemo(alarms, listOf(pasta, tea, bread), watch)
+        demoCities = listOf("tokyo-jap", "new-york-uni", "sydney-aus", "reykjavik-ice")
     }
+
+    /** The world clock's made-up cities (Settings keeps the real ones; these are put back after). */
+    private var demoCities: List<String> = emptyList()
 
     private fun home(a: MainActivity, room: Int): HomeScreen {
         a.hideKeyboard()
@@ -59,7 +63,9 @@ object DebugHooks {
             "home", "shade" -> home(a, 0)
             "timers" -> home(a, 1)
             "stopwatch" -> home(a, 2)
-            "world" -> home(a, 3)
+            "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 3) }
+            "cities" -> { home(a, 3); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("san") }, 400) }
+            "timer_new" -> { val h = home(a, 1); h.postDelayed({ TimerSheet.open(a, h) { _, _ -> } }, 500) }
             "editor" -> { home(a, 0); a.push(EditorScreen(a, 1L), slide = false) }
             "editor_new" -> { home(a, 0); a.push(EditorScreen(a, null), slide = false) }
             "settings" -> { home(a, 0); a.push(SettingsScreen(a), slide = false) }
