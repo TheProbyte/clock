@@ -60,7 +60,16 @@ object DebugHooks {
 
     private fun go(a: MainActivity, shot: String) {
         when (shot) {
-            "home", "shade" -> home(a, 0)
+            "home" -> home(a, 0)
+            "menu" -> { val h = home(a, 0); h.postDelayed({ h.roomAs<AlarmsRoom>()?.demoMenu() }, 700) }
+            "shade" -> {
+                home(a, 0)
+                // What the shade holds on a usual evening: the 2-hour notice, a timer running, the stopwatch.
+                val next = Store.alarm(a, 2L)!!
+                Notify.soon(a, next, System.currentTimeMillis() + 95 * 60_000L)
+                Notify.timers(a)
+                Notify.stopwatch(a)
+            }
             "timers" -> home(a, 1)
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 3) }

@@ -217,6 +217,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
     override fun plus(v: View) = host.push(EditorScreen(host, null))
 
     override fun build(into: LinearLayout) {
+        first = null
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val alarms = Store.alarms(ctx)
@@ -312,8 +313,14 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         c.contentDescription = "Alarm at ${Words.hm(a.hour, a.minute, h24)}, $name, $line"
         c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); host.push(EditorScreen(host, a.id)) }
         Hold.attach(c) { _, _ -> menu(c, a) }
+        if (first == null) first = c to a
         return c
     }
+
+    private var first: Pair<View, Alarm>? = null
+
+    /** Opens the first card's menu, as a hold would (for screenshots). */
+    fun demoMenu() { first?.let { (v, a) -> menu(v, a) } }
 
     private fun said(a: Alarm) {
         val at = Next.ring(Store.alarm(ctx, a.id) ?: a, System.currentTimeMillis(), ZoneId.systemDefault()) ?: return
