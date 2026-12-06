@@ -19,6 +19,7 @@ object DebugHooks {
         ChimeApp.prefs(a).autoCheckUpdates = false
         // Made-up weather, so no shot ever asks Open-Meteo.
         Weather.demo = demoWeather(); Weather.demoPlace = "Indianapolis"
+        ChimeApp.prefs(a).songs = listOf("spotify:track:4uLU6hMCjMI75M1A2tKUQC" to "Saturday morning", "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M" to "Slow wake")
         if (shot == "first") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
         if (shot == "home_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
         if (shot == "timers_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 3); return }
@@ -88,6 +89,7 @@ object DebugHooks {
                 a.push(e, slide = false)
                 e.postDelayed({ SoundPick.spotify(a, e, "spotify:track:4uLU6hMCjMI75M1A2tKUQC") { _, _ -> } }, 500)
             }
+            "sounds" -> { home(a, 0); val e = EditorScreen(a, 1L); a.push(e, slide = false); e.postDelayed({ e.demoSounds() }, 600) }
             "editor_new" -> { home(a, 0); a.push(EditorScreen(a, null), slide = false) }
             "settings" -> { home(a, 0); a.push(SettingsScreen(a), slide = false) }
             "settings_search" -> {

@@ -132,6 +132,9 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
     override fun onBack(): Boolean { leave(); return true }
 
     /** The sound: the phone's alarm sound, Chime's own, a Spotify song, or one picked from the phone's sounds. */
+    /** Screenshots: the sound menu, open. */
+    fun demoSounds() = pickSound(soundRow)
+
     private fun pickSound(anchor: View) = SoundPick.open(host, this, anchor, a.sound, forTimers = false) { sound, name -> setSound(sound, name) }
 
     private fun setSound(sound: String, name: String) {

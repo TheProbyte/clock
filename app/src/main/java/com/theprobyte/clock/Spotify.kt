@@ -85,7 +85,12 @@ object SoundPick {
         val rows = ArrayList<MenuPop.Row>()
         rows.add(MenuPop.Row("The phone's alarm sound", Glyphs.G.BELL, on = current.isEmpty()) { pick("", "") })
         for (m in Sounds.MADE) rows.add(MenuPop.Row(m.name, Glyphs.G.MUSIC, on = current == "made:${m.key}") { pick("made:${m.key}", m.name) })
-        rows.add(MenuPop.Row("A Spotify song…", Glyphs.G.PLAY, on = Spotify.isSpotify(current), gap = true) { spotify(host, screen, current, pick) })
+        // Your named Spotify songs, each as one of the sounds; then a new one.
+        val songs = ChimeApp.prefs(host).songs
+        for ((i, song) in songs.withIndex()) rows.add(MenuPop.Row(song.second.ifEmpty { Spotify.kindWords(song.first) }, Glyphs.G.PLAY,
+            on = current == song.first, gap = i == 0, detail = "Spotify") { pick(song.first, song.second.ifEmpty { Spotify.kindWords(song.first) }) })
+        rows.add(MenuPop.Row(if (songs.isEmpty()) "A Spotify song…" else "Another Spotify song…", Glyphs.G.PLUS,
+            on = Spotify.isSpotify(current) && songs.none { it.first == current }, gap = songs.isEmpty()) { spotify(host, screen, "", pick = pick) })
         rows.add(MenuPop.Row("From the phone's sounds…", Glyphs.G.MORE) { phone(host, current, forTimers, pick) })
         MenuPop(host, anchor, rows, host::note, beside = true).open(screen)
     }
@@ -108,13 +113,15 @@ object SoundPick {
 
     /**
      * A Spotify song, by its link: in Spotify, Share › Copy link, then paste it here (a link already copied
-     * is put in for you). A name if you like; Try it opens it in Spotify now, so you can hear that it plays.
+     * is put in for you), and give it a name. It's kept with your songs, so any alarm (or the timers) can
+     * pick it by name; Try it opens it in Spotify now, so you can hear that it plays. With [named], the song
+     * kept under that name is being changed ([forget]: Forget it, offered then).
      */
-    fun spotify(host: MainActivity, screen: Screen, current: String, pick: (String, String) -> Unit) {
+    fun spotify(host: MainActivity, screen: Screen, current: String, named: String = "", forget: (() -> Unit)? = null, pick: (String, String) -> Unit) {
         val ctx: Context = host
         val d = ctx.resources.displayMetrics.density
         val s = Sheet(ctx)
-        s.body.addView(Ui.title(ctx, "A Spotify song", 24f), Ui.lp(bottom = (6 * d).toInt()))
+        s.body.addView(Ui.title(ctx, if (named.isNotEmpty()) named else "A Spotify song", 24f), Ui.lp(bottom = (6 * d).toInt()))
         val there = Spotify.installed(ctx)
         s.body.addView(Ui.text(ctx, if (there) "In Spotify, open the song (or an album or playlist), tap Share, then Copy link, and paste it here."
             else "Spotify isn't on this phone. Install it and sign in, then come back.", 14f, Fonts.body, Retro.DIM), Ui.lp(bottom = (12 * d).toInt()))
@@ -123,7 +130,8 @@ object SoundPick {
         if (Spotify.isSpotify(current)) link.setText(current)
         else clip(ctx)?.let { link.setText(it) }
         val said = Ui.text(ctx, "", 13f, Fonts.bodyMedium, Retro.DIM)
-        val name = Ui.input(ctx, "Its name (for you, optional)")
+        val name = Ui.input(ctx, "Its name, as the sound list will show it")
+        name.setText(named)
         name.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
         name.setOnEditorActionListener { _, _, _ -> host.hideKeyboard(); true }
         val use = Ui.button(ctx, "Use it", filled = true) { }
@@ -161,18 +169,23 @@ object SoundPick {
             tryIt(host, got)
         }, LinearLayout.LayoutParams(0, (50 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
         s.body.addView(row, Ui.lp(bottom = (10 * d).toInt()))
-        s.body.addView(Ui.text(ctx, "If Spotify isn't playing within 10 seconds when it rings, the phone's alarm sound rings instead.", 12.5f, Fonts.body, Retro.DIM),
+        s.body.addView(Ui.text(ctx, "Kept with your songs, to pick for any alarm. If Spotify isn't playing within 10 seconds when it rings, the phone's alarm sound rings instead.", 12.5f, Fonts.body, Retro.DIM),
             Ui.lp(bottom = (12 * d).toInt()))
         use.setOnClickListener {
             val got = Spotify.parse(link.text.toString())
             if (got == null) { Ui.shake(link); Buzz.buzz(it, Buzz.Kind.REJECT); return@setOnClickListener }
             Buzz.buzz(it, Buzz.Kind.CONFIRM)
             host.hideKeyboard()
-            pick(got, name.text.toString().trim().ifEmpty { Spotify.kindWords(got) })
+            val called = name.text.toString().trim()
+            if (current.isNotEmpty() && current != got) ChimeApp.prefs(ctx).let { p -> p.songs = p.songs.filter { it.first != current } }
+            ChimeApp.prefs(ctx).keepSong(got, called)
+            pick(got, called.ifEmpty { Spotify.kindWords(got) })
             s.close()
         }
         use.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
         s.body.addView(use, LinearLayout.LayoutParams(Ui.MATCH, (56 * d).toInt()))
+        if (forget != null) s.body.addView(Ui.link(ctx, "Forget this song", Retro.BRICK) { s.close(); forget() }.apply { gravity = android.view.Gravity.CENTER },
+            Ui.lp(top = (12 * d).toInt()))
         check()
         screen.addView(s, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         s.open()

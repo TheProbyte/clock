@@ -37,6 +37,7 @@ object SettingsIndex {
         Entry(SettingsPage.RINGING, "rise", "Gentle rise", "rise gentle quiet fade in volume loud slowly"),
         Entry(SettingsPage.RINGING, "length", "Rings for", "ring length long stop missed minutes timeout"),
         Entry(SettingsPage.RINGING, "timersound", "Timers' sound", "timer sound tone music spotify song done ring"),
+        Entry(SettingsPage.RINGING, "songs", "Your Spotify songs", "spotify song music link name saved add forget"),
         Entry(SettingsPage.TIME, "week", "Week starts on", "week start monday sunday saturday first day"),
         Entry(SettingsPage.TIME, "hours", "24-hour time", "24 hour 12 am pm clock time format"),
         Entry(SettingsPage.SURE, "notify", "Notifications", "notifications permission ringing screen allow"),
@@ -439,6 +440,32 @@ class SettingsPageScreen(host: MainActivity, private val which: SettingsPage, pr
             }),
         )
         list.addView(note("Snooze is what each alarm gives unless it has its own. An alarm's sound is chosen on the alarm; a Spotify song plays in Spotify, and the phone's alarm sound rings if it doesn't start. A gentle alarm starts quiet and rises to full over this time. After ringing this long, an alarm stops by itself and a note says you missed it."), Ui.lp())
+        songs()
+    }
+
+    /** Your Spotify songs, named: each one is a sound any alarm or the timers can pick. */
+    private fun songs() {
+        val rows = ArrayList<View>()
+        for ((uri, name) in prefs.songs) {
+            val called = name.ifEmpty { Spotify.kindWords(uri) }
+            rows.add(Ui.row(context, called, Spotify.kindWords(uri), smallPill("Change") { song(uri, called) }) { song(uri, called) })
+        }
+        rows.add(keep("songs", Ui.row(context, if (rows.isEmpty()) "Add a Spotify song" else "Add another", "Paste its link from Spotify and name it",
+            GlyphView(context, Glyphs.G.PLUS, Retro.MUSTARD).apply { layoutParams = LinearLayout.LayoutParams((22 * d).toInt(), (22 * d).toInt()) }) {
+            SoundPick.spotify(host, this, "") { _, _ -> build() }
+        }))
+        list.addView(Ui.text(context, "Your Spotify songs", 13f, Fonts.bodyMedium, Retro.DIM).apply { setPadding((6 * d).toInt(), (4 * d).toInt(), 0, (8 * d).toInt()) }, Ui.lp())
+        list.addView(SettingsUi.group(context, rows), Ui.lp())
+        list.addView(note("Each song you name here (or from an alarm's sound) is one of the sounds every alarm can pick. Forgetting one leaves alarms that use it as they are."), Ui.lp())
+    }
+
+    private fun song(uri: String, called: String) {
+        SoundPick.spotify(host, this, uri, called, forget = {
+            val before = prefs.songs
+            prefs.songs = before.filter { it.first != uri }
+            build()
+            host.undo.show("$called forgotten") { prefs.songs = before; build() }
+        }) { _, _ -> build() }
     }
 
     // ---- Days and hours ----
