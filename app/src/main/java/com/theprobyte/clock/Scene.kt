@@ -269,22 +269,6 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
             dot.color = Retro.withAlpha(Retro.INK, a * far * (0.18f + 0.62f * tw))
             c.drawCircle(x, y, (0.7f + 1.1f * hash(i, 5)) * d, dot)
         }
-        // Now and then a shooting star.
-        val period = 9f
-        val p = (t % period) / period
-        val which = (t / period).toInt()
-        if (p < 0.09f) {
-            val q = p / 0.09f
-            val sx = width * (0.15f + 0.6f * hash(which, 7))
-            val sy = height * (0.04f + 0.18f * hash(which, 8))
-            val len = 120 * d
-            val hx = sx + len * q
-            val hy = sy + len * 0.45f * q
-            line.strokeWidth = 1.6f * d
-            line.shader = null
-            line.color = Retro.withAlpha(Color.WHITE, a * 0.7f * sin(q * PI.toFloat()))
-            c.drawLine(hx - 36 * d, hy - 16 * d, hx, hy, line)
-        }
     }
 
     private fun moon(c: Canvas, a: Float) = moon(c, a, width * 0.8f, height * 0.1f)
