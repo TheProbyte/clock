@@ -275,6 +275,9 @@ class EmptyMark(ctx: Context) : View(ctx) {
     private var run: Motion.Runner? = null
     var glyph = Glyphs.G.NOTE
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** A mark that makes something (an empty room's): lit in the accent, a small + on it, pressed like a button. */
+    var asks = false
+        set(v) { field = v; if (v) Ui.pressable(this, 0.9f); invalidate() }
 
     /** Swells into place (on the bloom spring). */
     fun breathe() {
@@ -300,9 +303,80 @@ class EmptyMark(ctx: Context) : View(ctx) {
         well.strokeWidth = 1f * d
         well.color = Retro.withAlpha(Retro.INK, 0.08f)
         c.drawCircle(cx, cy, 38 * d, well)
-        line.color = Retro.withAlpha(Retro.DIM, 0.9f)
+        if (asks) {
+            well.style = Paint.Style.FILL
+            well.color = Retro.withAlpha(Retro.MUSTARD, 0.13f)
+            c.drawCircle(cx, cy, 38 * d, well)
+            well.style = Paint.Style.STROKE
+            well.color = Retro.withAlpha(Retro.MUSTARD, 0.45f)
+            c.drawCircle(cx, cy, 38 * d, well)
+        }
+        line.color = if (asks) Retro.INK else Retro.withAlpha(Retro.DIM, 0.9f)
         line.strokeWidth = 1.8f * d
         Glyphs.draw(c, glyph, cx, cy, 34 * d, line)
+        if (asks) {
+            // The small + at its lower right says a tap makes one.
+            val bx = cx + 27 * d; val by = cy + 27 * d
+            well.style = Paint.Style.FILL
+            well.color = Retro.MUSTARD
+            c.drawCircle(bx, by, 12 * d, well)
+            line.color = Lens.on(Retro.MUSTARD)
+            line.strokeWidth = 2f * d
+            Glyphs.draw(c, Glyphs.G.PLUS, bx, by, 14 * d, line)
+        }
         c.restore()
+    }
+}
+
+/**
+ * Where something new is made, among what's there (a new alarm beside the cards, a city under the cities):
+ * a dashed outline of a card with a mustard + and its words. As tall as the card beside it.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+class AddTile(ctx: Context, private val words: String, onTap: (View) -> Unit) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.bodyMedium; textAlign = Paint.Align.CENTER }
+    private val r = RectF()
+    private val dash = android.graphics.DashPathEffect(floatArrayOf(6f * d, 5f * d), 0f)
+    /** Laid out across (a short line, + then the words) rather than + over the words. */
+    var across = false
+    var least = 0
+
+    init {
+        contentDescription = words
+        Ui.pressable(this, 0.95f)
+        setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); onTap(it) }
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val want = if (least > 0) least else ((if (across) 64 else 104) * d).toInt()
+        val hh = if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) MeasureSpec.getSize(h) else want
+        setMeasuredDimension(MeasureSpec.getSize(w), hh)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val inset = 1f * d
+        r.set(inset, inset, width - inset, height - inset)
+        val rad = minOf(22 * d, height / 2f)
+        fill.color = Retro.withAlpha(Retro.INK, 0.025f)
+        c.drawRoundRect(r, rad, rad, fill)
+        edge.strokeWidth = 1.3f * d
+        edge.pathEffect = dash
+        edge.color = Retro.withAlpha(Retro.INK, 0.22f)
+        c.drawRoundRect(r, rad, rad, edge)
+        text.textSize = 14.5f * d
+        text.color = Retro.INK
+        val tw = text.measureText(words)
+        val (px, py) = if (across) (width / 2f - tw / 2f - 8 * d) to height / 2f else width / 2f to height / 2f - 12 * d
+        fill.color = Retro.MUSTARD
+        c.drawCircle(px, py, 15 * d, fill)
+        ink.color = Lens.on(Retro.MUSTARD)
+        ink.strokeWidth = 2.2f * d
+        Glyphs.draw(c, Glyphs.G.PLUS, px, py, 17 * d, ink)
+        if (across) c.drawText(words, px + 23 * d + tw / 2f, py + 5 * d, text)
+        else c.drawText(words, width / 2f, py + 38 * d, text)
     }
 }

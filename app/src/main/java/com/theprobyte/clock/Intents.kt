@@ -36,7 +36,7 @@ object Intents {
         val home = a.home() ?: return
         home.go(room, animate = false)
         if (i.action == NEW_ALARM_INSIDE) a.push(EditorScreen(a, null))
-        if (i.action == NEW_TIMER_INSIDE) home.roomAs<TimersRoom>()?.plus(home)
+        if (i.action == NEW_TIMER_INSIDE) home.roomAs<TimersRoom>()?.create(home)
     }
 
     /** Calendar's days (Sunday = 1 … Saturday = 7) as Chime's bits (Monday = bit 0). */

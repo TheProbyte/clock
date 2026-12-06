@@ -8,15 +8,17 @@ import android.graphics.RectF
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.abs
 
 /**
- * One of home's four rooms (alarms, timers, stopwatch, world clock): it fills the page's words and says
- * what the dock's big button does there.
+ * One of home's four rooms (alarms, timers, stopwatch, world clock): it fills the page's words, and what's
+ * new in it is made from inside it (an empty room's mark, a dashed tile beside what's there).
  */
 abstract class Room(val home: HomeScreen) {
     val ctx: Context get() = home.context
@@ -27,21 +29,32 @@ abstract class Room(val home: HomeScreen) {
     open fun aside(): String = ""
     /** Fills [into] (low on the page, nearest the thumb last). */
     abstract fun build(into: LinearLayout)
-    /** The big button in the dock. */
-    open val plusGlyph: Glyphs.G get() = Glyphs.G.PLUS
-    open val plusSaid: String get() = "New"
-    abstract fun plus(v: View)
+    /** Makes something new here (a new alarm, the keypad, a city). */
+    open fun create(v: View) {}
+    /** Something changed: true if the room moved itself on in place (no rebuilding, so nothing jumps). */
+    open fun update(): Boolean = false
     /** Every second while the room is showing (only rooms with something counting need it). */
     open fun second() {}
     open val ticks: Boolean get() = false
     /** Called when the room goes (its views are let go). */
     open fun gone() {}
+
+    /** An empty room: its mark, lit, is the button that makes the first one. */
+    fun ask(into: LinearLayout, glyph: Glyphs.G, title: String, sub: String) {
+        val mark = EmptyMark(ctx).apply { this.glyph = glyph; asks = true; contentDescription = title }
+        mark.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
+        into.addView(mark, LinearLayout.LayoutParams((120 * d).toInt(), (104 * d).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = (12 * d).toInt() })
+        into.addView(Ui.text(ctx, title, 17f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (6 * d).toInt()))
+        into.addView(Ui.text(ctx, sub, 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (10 * d).toInt()))
+        mark.breathe()
+    }
 }
 
 /**
  * Home, low as Notes' board: the room's title at the top to read, then what's in it nearest the thumb.
- * The dock: Settings, the four rooms as glyph pills (the tint slides to the one you're in), and the big
- * mustard button (a new alarm, a new timer, start the stopwatch, add a city).
+ * Swipe left or right to go between the rooms (the words follow the finger); the dock: Settings, and the
+ * four rooms in one glass track (the tint slides to the one you're in). Nothing here scrolls unless it
+ * has to (a long list of alarms).
  */
 @SuppressLint("ViewConstructor")
 class HomeScreen(host: MainActivity) : Screen(host) {
@@ -52,7 +65,6 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private val aside = Ui.text(context, "", 13f, Fonts.body, Retro.DIM).apply { fontFeatureSettings = "tnum" }
     val body = Ui.vbox(context)
     private val rooms = PillRow(context)
-    private val plus: RoundButton
     private var room: Room
     private var built = false
 
@@ -68,34 +80,39 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         page.content.setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (10 * d).toInt())
         page.content.addView(head, Ui.lp())
         page.content.addView(body, Ui.lp())
+        // Everything's in reach already: no pulling down to rest lower, and a page that fits stays still.
+        page.scroll.restAt = { 0f }
+        page.scroll.stretchy = false
 
         val bar = Ui.hbox(context)
         bar.gravity = Gravity.CENTER_VERTICAL
-        bar.addView(RoundButton(context, Glyphs.G.GEAR) { host.push(SettingsScreen(host)) }.apply { contentDescription = "Settings" })
+        bar.addView(RoundButton(context, Glyphs.G.GEAR) { host.push(SettingsScreen(host)) }.apply { contentDescription = "Settings"; size = 56 })
         val glyphs = listOf(Glyphs.G.BELL, Glyphs.G.TIMER, Glyphs.G.STOPWATCH, Glyphs.G.GLOBE)
+        val names = listOf("Alarms", "Timers", "Stopwatch", "World clock")
+        rooms.background = Lens(d)
+        val pad = (4 * d).toInt()
+        rooms.setPadding(pad, pad, pad, pad)
         for ((i, g) in glyphs.withIndex()) {
             val t = GlyphPill(context, g)
             rooms.pill(t)
+            // One track of glass for all four: only the tint is glass inside it.
+            t.background = null
+            t.contentDescription = names[i]
             Ui.pressable(t)
             t.setOnClickListener {
                 if (rooms.chosen == i) return@setOnClickListener
                 Buzz.buzz(it, Buzz.Kind.SOFT)
-                go(i)
+                slideTo(i, 0f)
             }
             rooms.addView(t, LinearLayout.LayoutParams(0, (48 * d).toInt(), 1f))
         }
-        bar.addView(rooms, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (8 * d).toInt(); rightMargin = (8 * d).toInt() })
-        plus = RoundButton(context, Glyphs.G.PLUS, filled = true) { v -> room.plus(v) }
-        plus.size = 62
-        bar.addView(plus)
+        bar.addView(rooms, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (12 * d).toInt() })
         page.dock.addView(bar, Ui.lp())
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val start = ChimeApp.prefs(context).room.coerceIn(0, 3)
         room = make(start)
         rooms.choose(start, animate = false)
-        plus.glyph = room.plusGlyph
-        plus.contentDescription = room.plusSaid
     }
 
     private fun make(i: Int): Room = when (i) {
@@ -108,17 +125,21 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** Which room is showing (0 alarms, 1 timers, 2 stopwatch, 3 world clock). */
     val current: Int get() = rooms.chosen
 
-    /** Goes to room [i]: the tint slides, the words change places. */
+    /** Goes to room [i] at once (from outside: a notification, a shortcut); [animate]: its words come in. */
     fun go(i: Int, animate: Boolean = true) {
         if (i == rooms.chosen && built) return
+        slideRun?.cancel()
+        page.content.translationX = 0f
+        page.content.alpha = 1f
+        swap(i)
+        rooms.choose(i, animate)
+        build(animate)
+    }
+
+    private fun swap(i: Int) {
         room.gone()
         ChimeApp.prefs(context).room = i
         room = make(i)
-        rooms.choose(i, animate)
-        plus.glyph = room.plusGlyph
-        plus.contentDescription = room.plusSaid
-        plus.invalidate()
-        build(animate)
     }
 
     fun <T : Room> roomAs(): T? {
@@ -145,18 +166,135 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         built = true
     }
 
-    /** Builds the room again (something changed: an alarm saved, a timer done). */
-    fun refresh() = build(false)
+    /** Something changed (an alarm saved, a timer done): moved on in place where the room can, else built again. */
+    fun refresh() {
+        aside.text = room.aside()
+        if (!room.update()) build(false)
+    }
 
     private fun build(animate: Boolean) {
         titleView.text = room.title
         aside.text = room.aside()
         body.removeAllViews()
         room.build(body)
-        // The big button can change with what's in the room (the stopwatch's start and pause).
-        if (plus.glyph != room.plusGlyph) { plus.glyph = room.plusGlyph; plus.invalidate() }
-        plus.contentDescription = room.plusSaid
         if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 28L)
+    }
+
+    // ---------------------------------------------------------------- swiping between rooms
+
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var startX = 0f
+    private var swiping = false
+    private var mayswipe = false
+    private var drag = 0f
+    private var vt: android.view.VelocityTracker? = null
+    private var slideRun: Motion.Runner? = null
+
+    private fun began(e: MotionEvent) {
+        downX = e.x; downY = e.y
+        swiping = false
+        // Not from the dock (its pills are tapped), nor while a sheet or menu is over the page.
+        mayswipe = e.y < page.dock.top + page.dock.paddingTop && getChildAt(childCount - 1) === page
+        vt?.recycle()
+        vt = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+    }
+
+    private fun startsSwipe(e: MotionEvent): Boolean {
+        if (!mayswipe || swiping) return swiping
+        val dx = e.x - downX
+        val dy = e.y - downY
+        if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.5f) {
+            swiping = true
+            startX = e.x
+            drag = page.content.translationX
+            slideRun?.cancel()
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        return swiping
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> began(e)
+            MotionEvent.ACTION_MOVE -> { vt?.addMovement(e); if (startsSwipe(e)) return true }
+        }
+        return false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { began(e); return true }
+            MotionEvent.ACTION_MOVE -> {
+                vt?.addMovement(e)
+                if (!startsSwipe(e)) return true
+                var dx = e.x - startX + drag
+                // No room that way: it gives a little, as an end does.
+                if ((current == 0 && dx > 0f) || (current == 3 && dx < 0f)) dx *= 0.28f
+                put(dx)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (swiping) {
+                    vt?.addMovement(e)
+                    vt?.computeCurrentVelocity(1000)
+                    val v = if (e.actionMasked == MotionEvent.ACTION_UP) vt?.xVelocity ?: 0f else 0f
+                    val dx = page.content.translationX
+                    val far = width * 0.22f
+                    val fast = 700 * d
+                    val to = when {
+                        (dx < -far || v < -fast) && v <= fast && current < 3 -> current + 1
+                        (dx > far || v > fast) && v >= -fast && current > 0 -> current - 1
+                        else -> current
+                    }
+                    if (to == current) settleBack() else { Buzz.buzz(this, Buzz.Kind.SOFT); slideTo(to, dx) }
+                }
+                swiping = false
+                vt?.recycle(); vt = null
+            }
+        }
+        return true
+    }
+
+    private fun put(dx: Float) {
+        page.content.translationX = dx
+        page.content.alpha = 1f - (abs(dx) / width.coerceAtLeast(1)).coerceIn(0f, 1f) * 0.8f
+    }
+
+    private fun settleBack() {
+        slideRun?.cancel()
+        val s = Motion.sheet(page.content.translationX)
+        s.to(0f)
+        slideRun = Motion.run(this, s, { put(it) }, { slideRun = null })
+    }
+
+    /** To room [i]: what's here slides off the way the finger went, the next room's words slide in after it. */
+    fun slideTo(i: Int, from: Float) {
+        if (i == current) { settleBack(); return }
+        slideRun?.cancel()
+        val dir = if (i > current) -1f else 1f
+        val w = width.toFloat().coerceAtLeast(1f)
+        rooms.choose(i, true)
+        val out = Motion.leave(0f)
+        out.to(1f)
+        val startA = page.content.alpha
+        slideRun = Motion.run(this, out, { k ->
+            val c = k.coerceIn(0f, 1f)
+            page.content.translationX = from + (dir * w * 0.45f - from) * c
+            page.content.alpha = startA * (1f - c)
+        }, {
+            swap(i)
+            build(false)
+            val inn = Motion.sheet(1f)
+            inn.to(0f)
+            page.content.translationX = -dir * w * 0.35f
+            page.content.alpha = 0f
+            slideRun = Motion.run(this, inn, { v ->
+                page.content.translationX = -dir * w * 0.35f * v
+                page.content.alpha = (1f - v).coerceIn(0f, 1f)
+            }, { slideRun = null; page.content.translationX = 0f; page.content.alpha = 1f })
+        })
     }
 
     /** Once a second (on the second), what counts is moved on; each minute, the words. */
@@ -174,11 +312,11 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     /** A new minute: the alarms' "in 7 h 20 min" and the band move on. */
     private fun refreshMinute() {
-        if (room is AlarmsRoom) build(false)
+        if (room is AlarmsRoom || room is WorldRoom) refresh()
     }
 
     override fun onBack(): Boolean {
-        if (rooms.chosen != 0) { go(0); return true }
+        if (rooms.chosen != 0) { slideTo(0, 0f); return true }
         return false
     }
 }
@@ -212,9 +350,7 @@ class GlyphPill(ctx: Context, private val g: Glyphs.G) : TextView(ctx) {
 class AlarmsRoom(home: HomeScreen) : Room(home) {
     override val title = "Next 24 hours"
     override fun aside() = "now " + Words.clock(ctx, System.currentTimeMillis())
-    override val plusSaid = "New alarm"
-
-    override fun plus(v: View) = host.push(EditorScreen(host, null))
+    override fun create(v: View) = host.push(EditorScreen(host, null))
 
     override fun build(into: LinearLayout) {
         first = null
@@ -237,23 +373,21 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         }
 
         if (alarms.isEmpty()) {
-            val mark = EmptyMark(ctx).apply { glyph = Glyphs.G.BELL }
-            into.addView(mark, Ui.lp(top = (12 * d).toInt()))
-            into.addView(Ui.text(ctx, "No alarms yet", 17f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (8 * d).toInt()))
-            into.addView(Ui.text(ctx, "Tap + to set one", 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (10 * d).toInt()))
-            mark.breathe()
+            ask(into, Glyphs.G.BELL, "No alarms yet", "Tap the bell to set one")
             return
         }
         val on = alarms.count { it.on }
         into.addView(Ui.label(ctx, "Alarms · " + (if (on == 0) "all off" else "$on on")).apply { setPadding((4 * d).toInt(), 0, 0, 0) }, Ui.lp(bottom = (8 * d).toInt()))
-        // The next to ring first, then the rest by when they ring; those off last, by time.
+        // The next to ring first, then the rest by when they ring; those off last, by time. A new one's tile last.
         val order = alarms.sortedWith(compareBy<Alarm>({ Next.ring(it, now, zone) == null }, { Next.ring(it, now, zone) ?: 0L }, { it.hour * 60 + it.minute }))
-        for (pair in order.chunked(2)) {
+        val tiles: List<Alarm?> = order + listOf(null)
+        for (pair in tiles.chunked(2)) {
             val line = Ui.hbox(ctx)
             line.gravity = Gravity.TOP
             for ((k, a) in pair.withIndex()) {
+                val v = if (a != null) card(a, now) else AddTile(ctx, "New alarm") { create(it) }
                 // Two in a row share a height; one alone keeps its own (stretched to nothing it would vanish).
-                line.addView(card(a, now), LinearLayout.LayoutParams(0, if (pair.size == 2) Ui.MATCH else Ui.WRAP, 1f).apply { if (k == 0) rightMargin = (10 * d).toInt() })
+                line.addView(v, LinearLayout.LayoutParams(0, if (pair.size == 2) Ui.MATCH else Ui.WRAP, 1f).apply { if (k == 0) rightMargin = (10 * d).toInt() })
             }
             if (pair.size == 1) line.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
             into.addView(line, Ui.lp(bottom = (10 * d).toInt()))
@@ -394,21 +528,38 @@ class OnDot(ctx: Context, private var on: Boolean, private val onChange: (Boolea
 }
 
 /**
- * The next 24 hours as a band: now on the left, night shaded, each hour of the clock marked, every 6 named;
- * alarms as mustard pins (a skipped one hollow), timers ending as teal dots.
+ * The day as a band, always 5 AM to 5 AM: the sun's path over it (as Pane's sun arc: dashed, lit up to now,
+ * the sun where it is, a moon by night), worked out on the phone for where its time zone is; night shaded
+ * from sunset to sunrise; now as a line; alarms of the next 24 hours as mustard pins with their times (one
+ * before now rings tomorrow morning; a skipped one hollow), timers ending as teal dots.
  */
 @SuppressLint("ViewConstructor")
 class Band(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val glass = Glass(22 * d, d)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val under = Paint(Paint.ANTI_ALIAS_FLAG)
     private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.bodyMedium; fontFeatureSettings = "tnum" }
+    private val dash = android.graphics.DashPathEffect(floatArrayOf(3f * d, 4f * d), 0f)
     private val rf = RectF()
+    private val path = android.graphics.Path()
+    private val lit = android.graphics.Path()
+    private val strip = android.graphics.Path()
+    private val moon = android.graphics.Path()
+    private val bite = android.graphics.Path()
     private var now = 0L
     private var zone: ZoneId = ZoneId.systemDefault()
-    private val pins = ArrayList<Pair<Long, Boolean>>()   // when, skipped
+    private var startMs = 0L
+    private var endMs = 0L
+    private var rise = 0L
+    private var set = 0L
+    private var sun = false
+    private val pins = ArrayList<Pair<Long, Boolean>>()   // where (folded into the day), skipped
     private val dots = ArrayList<Long>()
     private var h24 = true
+    private var underTop = -1f
 
     init { background = glass }
 
@@ -416,99 +567,178 @@ class Band(ctx: Context) : View(ctx) {
         this.now = now
         this.zone = zone
         h24 = Words.h24(context)
+        val here = Instant.ofEpochMilli(now).atZone(zone)
+        var day = here.toLocalDate()
+        if (here.hour < 5) day = day.minusDays(1)
+        val start = day.atTime(5, 0).atZone(zone)
+        startMs = start.toInstant().toEpochMilli()
+        endMs = start.plusDays(1).toInstant().toEpochMilli()
+        val city = Cities.here(zone, now)
+        val times = Cities.sunTimes(day, city.lat, city.lon, zone)
+        sun = times != null
+        if (times != null) {
+            val midnight = day.atStartOfDay(zone)
+            rise = midnight.plusMinutes(times.first.toLong()).toInstant().toEpochMilli()
+            set = midnight.plusMinutes(times.second.toLong()).toInstant().toEpochMilli()
+        }
         pins.clear()
         dots.clear()
+        // What rings after this band's end (tomorrow morning) is drawn at its time of day, before now.
+        fun fold(t: Long) = if (t >= endMs) t - (endMs - startMs) else t
         val end = now + 24 * 3600_000L
-        for ((_, t) in Next.between(alarms, now, end, zone)) pins.add(t to false)
-        for (a in alarms) if (a.on && a.skip in (now + 1) until end) pins.add(a.skip to true)
+        for ((_, t) in Next.between(alarms, now, end, zone)) pins.add(fold(t) to false)
+        for (a in alarms) if (a.on && a.skip in (now + 1) until end) pins.add(fold(a.skip) to true)
         val el = android.os.SystemClock.elapsedRealtime()
-        for (t in timers) if (t.running) { val at = now + (t.endsAt - el); if (at in now until end) dots.add(at) }
-        contentDescription = when (pins.count { !it.second }) {
-            0 -> "No alarms in the next 24 hours"
-            1 -> "1 alarm in the next 24 hours"
-            else -> "${pins.count { !it.second }} alarms in the next 24 hours"
-        }
+        for (t in timers) if (t.running) { val at = now + (t.endsAt - el); if (at in now until end) dots.add(fold(at)) }
+        val n = pins.count { !it.second }
+        contentDescription = (when (n) { 0 -> "No alarms in the next 24 hours"; 1 -> "1 alarm in the next 24 hours"; else -> "$n alarms in the next 24 hours" }) +
+            if (sun) ". Sunrise ${Words.clock(context, rise)}, sunset ${Words.clock(context, set)}" else ""
         invalidate()
     }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (108 * d).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (176 * d).toInt())
 
-    private fun x(t: Long): Float {
-        val left = 18 * d
-        val right = width - 18 * d
-        return left + (right - left) * ((t - now).toFloat() / (24 * 3600_000f))
-    }
+    private val left get() = 18 * d
+    private val right get() = width - 18 * d
+    private fun x(t: Long): Float = left + (right - left) * ((t - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L))
 
     override fun onDraw(c: Canvas) {
         if (now == 0L) return
-        val top = 34 * d
-        val bottom = height - 30 * d
-        val left = 18 * d
-        val right = width - 18 * d
-        // The strip itself.
-        rf.set(left, top, right, bottom)
-        p.style = Paint.Style.FILL
-        p.color = Retro.withAlpha(Retro.INK, 0.05f)
-        c.drawRoundRect(rf, 8 * d, 8 * d, p)
-        // Night: 10 PM to 6 AM, shaded deeper.
-        val start = Instant.ofEpochMilli(now).atZone(zone).withMinute(0).withSecond(0).withNano(0)
-        p.color = Retro.withAlpha(Retro.TEAL, 0.16f)
-        for (i in 0..25) {
-            val h = start.plusHours(i.toLong())
-            if (h.hour >= 22 || h.hour < 6) {
-                val a = x(h.toInstant().toEpochMilli()).coerceIn(left, right)
-                val b = x(h.plusHours(1).toInstant().toEpochMilli()).coerceIn(left, right)
-                if (b > a) c.drawRect(a, top, b, bottom, p)
+        val horizon = 104 * d
+        val bottom = horizon + 34 * d
+        val sky = 62 * d
+        val l = left
+        val r = right
+        val nowX = x(now)
+
+        // The sun's path: from sunrise to sunset, as high as the band allows at noon.
+        if (sun) {
+            val x0 = x(rise)
+            val x1 = x(set)
+            val f = ((now - rise).toFloat() / (set - rise).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            path.reset(); lit.reset()
+            val steps = 64
+            for (k in 0..steps) {
+                val t = k / steps.toFloat()
+                val px = x0 + (x1 - x0) * t
+                val py = horizon - sky * kotlin.math.sin(Math.PI * t).toFloat()
+                if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                if (t <= f) { if (k == 0) lit.moveTo(px, py) else lit.lineTo(px, py) }
             }
+            line.pathEffect = dash
+            line.strokeWidth = 1.4f * d
+            line.color = Retro.withAlpha(Retro.INK, 0.3f)
+            c.drawPath(path, line)
+            line.pathEffect = null
+            if (now > rise) {
+                // The part of the day gone: lit, with a soft light under it down to the horizon.
+                val sx = x0 + (x1 - x0) * f
+                val sy = horizon - sky * kotlin.math.sin(Math.PI * f).toFloat()
+                lit.lineTo(sx, sy)
+                path.reset(); path.addPath(lit); path.lineTo(sx, horizon); path.lineTo(x0, horizon); path.close()
+                if (underTop != horizon - sky) {
+                    underTop = horizon - sky
+                    under.shader = android.graphics.LinearGradient(0f, horizon - sky, 0f, horizon,
+                        Retro.withAlpha(Retro.MUSTARD, 0.2f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+                }
+                c.drawPath(path, under)
+                line.strokeWidth = 2.2f * d
+                line.color = Retro.withAlpha(Retro.MUSTARD, 0.85f)
+                c.drawPath(lit, line)
+            }
+            if (now in rise..set) {
+                val sx = x0 + (x1 - x0) * f
+                val sy = horizon - sky * kotlin.math.sin(Math.PI * f).toFloat()
+                glow.shader = android.graphics.RadialGradient(sx, sy, 22 * d, Retro.withAlpha(Retro.MUSTARD, 0.42f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawCircle(sx, sy, 22 * d, glow)
+                p.color = Retro.MUSTARD
+                c.drawCircle(sx, sy, 6.5f * d, p)
+            } else {
+                // Night: a crescent moon over now.
+                val my = horizon - 34 * d
+                moon.reset(); bite.reset()
+                moon.addCircle(nowX, my, 8 * d, android.graphics.Path.Direction.CW)
+                bite.addCircle(nowX + 4.5f * d, my - 3 * d, 7 * d, android.graphics.Path.Direction.CW)
+                moon.op(bite, android.graphics.Path.Op.DIFFERENCE)
+                p.color = Retro.withAlpha(Retro.INK, 0.8f)
+                c.drawPath(moon, p)
+            }
+            // Sunrise and sunset, in the band's top corners.
+            words.textSize = 11f * d
+            words.color = Retro.DIM
+            words.textAlign = Paint.Align.LEFT
+            c.drawText("Sunrise " + Words.clock(context, rise), l, 24 * d, words)
+            words.textAlign = Paint.Align.RIGHT
+            c.drawText("Sunset " + Words.clock(context, set), r, 24 * d, words)
+        }
+
+        // The strip: the day, night shaded from sunset to sunrise.
+        rf.set(l, horizon, r, bottom)
+        strip.reset()
+        strip.addRoundRect(rf, 9 * d, 9 * d, android.graphics.Path.Direction.CW)
+        p.color = Retro.withAlpha(Retro.INK, 0.05f)
+        c.drawPath(strip, p)
+        c.save()
+        c.clipPath(strip)
+        p.color = Retro.withAlpha(Retro.TEAL, 0.2f)
+        if (sun) {
+            c.drawRect(l, horizon, x(rise), bottom, p)
+            c.drawRect(x(set), horizon, r, bottom, p)
         }
         // Hours: a short mark each, every 6th named under the strip.
+        val first = Instant.ofEpochMilli(startMs).atZone(zone)
+        for (i in 1..23) {
+            val h = first.plusHours(i.toLong())
+            val hx = x(h.toInstant().toEpochMilli())
+            val six = h.hour % 6 == 0
+            p.color = Retro.withAlpha(Retro.INK, if (six) 0.3f else 0.12f)
+            c.drawRect(hx - 0.5f * d, bottom - (if (six) 9 else 5) * d, hx + 0.5f * d, bottom, p)
+        }
+        c.restore()
         words.textSize = 10.5f * d
         words.textAlign = Paint.Align.CENTER
-        for (i in 1..24) {
-            val h = start.plusHours(i.toLong())
+        words.color = Retro.DIM
+        for (i in 1..23) {
+            val h = first.plusHours(i.toLong())
+            if (h.hour % 6 != 0) continue
             val hx = x(h.toInstant().toEpochMilli())
-            if (hx <= left + 2 * d || hx >= right - 1 * d) continue
-            val six = h.hour % 6 == 0
-            p.color = Retro.withAlpha(Retro.INK, if (six) 0.28f else 0.12f)
-            c.drawRect(hx - 0.5f * d, bottom - (if (six) 10 else 5) * d, hx + 0.5f * d, bottom, p)
-            if (six && hx > left + 14 * d && hx < right - 14 * d) {
-                words.color = Retro.DIM
-                val label = if (h24) h.hour.toString().padStart(2, '0') else when (h.hour) { 0 -> "12 AM"; 12 -> "Noon"; else -> Words.hm(h.hour, 0, false).replace(":00", "") }
-                c.drawText(label, hx, bottom + 16 * d, words)
-            }
+            val label = if (h24) h.hour.toString().padStart(2, '0') else when (h.hour) { 0 -> "12 AM"; 12 -> "Noon"; else -> Words.hm(h.hour, 0, false).replace(":00", "") }
+            c.drawText(label, hx.coerceIn(l + words.measureText(label) / 2, r - words.measureText(label) / 2), bottom + 17 * d, words)
         }
-        // Now, on the left edge.
+
+        // Now: a line through the strip, up to the horizon.
         p.color = Retro.INK
-        c.drawRect(left, top - 4 * d, left + 2 * d, bottom + 4 * d, p)
+        c.drawRoundRect(nowX - 1 * d, horizon - 6 * d, nowX + 1 * d, bottom + 4 * d, 1 * d, 1 * d, p)
+
         // Timers ending.
-        for (t in dots) {
-            p.color = Retro.TEAL
-            c.drawCircle(x(t), (top + bottom) / 2f, 5 * d, p)
-        }
-        // Alarms: a pin through the strip, the time over it (if it doesn't crowd the one before).
-        var lastLabel = -1e9f
-        words.textSize = 12f * d
+        p.color = Retro.TEAL
+        for (t in dots) c.drawCircle(x(t), (horizon + bottom) / 2f, 4.5f * d, p)
+
+        // Alarms: a pin in the strip, its time beside it (when that doesn't crowd the one before).
+        words.textSize = 11.5f * d
+        words.textAlign = Paint.Align.LEFT
+        var lastEnd = -1e9f
+        line.strokeWidth = 2.6f * d
         for ((t, skipped) in pins.sortedBy { it.first }) {
             val px = x(t)
             if (skipped) {
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = 1.5f * d
-                p.color = Retro.withAlpha(Retro.MUSTARD, 0.6f)
-                c.drawLine(px, top + 4 * d, px, bottom - 4 * d, p)
-                c.drawCircle(px, top - 2 * d, 5 * d, p)
-                p.style = Paint.Style.FILL
+                line.strokeWidth = 1.6f * d
+                line.color = Retro.withAlpha(Retro.MUSTARD, 0.6f)
+                line.pathEffect = dash
+                c.drawLine(px, horizon + 6 * d, px, bottom - 6 * d, line)
+                line.pathEffect = null
+                line.strokeWidth = 2.6f * d
                 continue
             }
-            p.color = Retro.MUSTARD
-            c.drawRect(px - 1.2f * d, top - 2 * d, px + 1.2f * d, bottom, p)
-            c.drawCircle(px, top - 2 * d, 5.5f * d, p)
+            line.color = Retro.MUSTARD
+            c.drawLine(px, horizon + 6 * d, px, bottom - 6 * d, line)
             val label = Words.clock(context, t)
             val w = words.measureText(label)
-            val lx = px.coerceIn(left + w / 2, right - w / 2)
-            if (lx - w / 2 > lastLabel + 6 * d) {
+            val lx = if (px + 6 * d + w < r - 4 * d) px + 6 * d else px - 6 * d - w
+            if (lx > lastEnd + 4 * d) {
                 words.color = Retro.INK
-                c.drawText(label, lx, top - 12 * d, words)
-                lastLabel = lx + w / 2
+                c.drawText(label, lx, (horizon + bottom) / 2f + 4 * d, words)
+                lastEnd = lx + w
             }
         }
     }

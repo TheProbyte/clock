@@ -302,6 +302,8 @@ open class SpringScroll(ctx: Context) : ScrollView(ctx) {
      * back up, the space above it is tapped, the keyboard comes up, Back, or [unrest].
      */
     var restAt: () -> Float = { height * 0.3f }
+    /** Off: a page that fits doesn't move at all under the thumb (it gives at its ends only once it scrolls). */
+    var stretchy = true
     /** Where it sits now: 0, or lowered to [restAt]. */
     var rest = 0f
         private set
@@ -451,7 +453,8 @@ open class SpringScroll(ctx: Context) : ScrollView(ctx) {
                     }
                     return true
                 }
-                if ((dy > 0f && !canScrollVertically(-1)) || (dy < 0f && !canScrollVertically(1))) {
+                val gives = stretchy || canScrollVertically(1) || canScrollVertically(-1)
+                if (gives && ((dy > 0f && !canScrollVertically(-1)) || (dy < 0f && !canScrollVertically(1)))) {
                     pulling = true
                     raw = dy
                     put(give(raw))
