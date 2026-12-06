@@ -46,6 +46,14 @@ class Prefs(ctx: Context) {
 
     // ---- Timers and the world ----
 
+    /** What a timer rings with ("made:marimba" unless changed; the same kinds as an alarm's sound) and its name. */
+    var timerSound: String
+        get() = sp.getString("timerSound", null) ?: "made:marimba"
+        set(v) = sp.edit().putString("timerSound", v).apply()
+    var timerSoundName: String
+        get() = sp.getString("timerSoundName", null) ?: ""
+        set(v) = sp.edit().putString("timerSoundName", v).apply()
+
     /** Timer lengths you've used, newest first, in seconds (the presets). */
     var presets: List<Int>
         get() = (sp.getString("presets", null) ?: "300,600,1500").split(',').mapNotNull { it.toIntOrNull() }

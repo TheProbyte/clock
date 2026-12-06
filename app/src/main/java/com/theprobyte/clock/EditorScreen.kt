@@ -1,9 +1,6 @@
 package com.theprobyte.clock
 
 import android.annotation.SuppressLint
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -134,34 +131,12 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
 
     override fun onBack(): Boolean { leave(); return true }
 
-    /** The sound: the phone's alarm sound, Chime's own (made on the phone), or one picked from the phone's sounds. */
-    private fun pickSound(anchor: View) {
-        val rows = ArrayList<MenuPop.Row>()
-        rows.add(MenuPop.Row("The phone's alarm sound", Glyphs.G.BELL, on = a.sound.isEmpty()) { setSound("", "") })
-        for (m in Sounds.MADE) rows.add(MenuPop.Row(m.name, Glyphs.G.MUSIC, on = a.sound == "made:${m.key}") { setSound("made:${m.key}", m.name) })
-        rows.add(MenuPop.Row("From the phone's sounds…", Glyphs.G.MORE, gap = true) { phoneSounds() })
-        MenuPop(context, anchor, rows, host::note, beside = true).open(this)
-    }
+    /** The sound: the phone's alarm sound, Chime's own, a Spotify song, or one picked from the phone's sounds. */
+    private fun pickSound(anchor: View) = SoundPick.open(host, this, anchor, a.sound, forTimers = false) { sound, name -> setSound(sound, name) }
 
     private fun setSound(sound: String, name: String) {
         a.sound = sound
         a.soundName = name
         (soundRow.getChildAt(0) as? LinearLayout)?.let { col -> (col.getChildAt(1) as? android.widget.TextView)?.text = Sounds.nameOf(sound, name) }
-    }
-
-    private fun phoneSounds() {
-        val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE or RingtoneManager.TYPE_NOTIFICATION)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
-        if (a.sound.startsWith("content:")) i.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(a.sound))
-        host.launchForData(i) { data ->
-            @Suppress("DEPRECATION")
-            val uri = data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI) ?: return@launchForData
-            if (uri == android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI || uri == android.provider.Settings.System.DEFAULT_RINGTONE_URI) { setSound("", ""); return@launchForData }
-            val title = try { RingtoneManager.getRingtone(context, uri)?.getTitle(context) } catch (e: Exception) { null } ?: "A sound from the phone"
-            setSound(uri.toString(), title)
-        }
     }
 }

@@ -19,6 +19,9 @@ object DebugHooks {
         ChimeApp.prefs(a).autoCheckUpdates = false
         if (shot == "first") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
         if (shot == "home_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
+        if (shot == "timers_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 1); return }
+        if (shot == "stopwatch_zero") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 2); return }
+        if (shot == "world_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); ChimeApp.prefs(a).cities = emptyList(); home(a, 3); return }
         seed()
         go(a, shot)
     }
@@ -43,7 +46,7 @@ object DebugHooks {
             laps.addAll(listOf(61_800L, 118_400L, 183_100L))
         }
         Store.useDemo(alarms, listOf(pasta, tea, bread), watch)
-        demoCities = listOf("tokyo-jap", "new-york-uni", "sydney-aus", "reykjavik-ice")
+        demoCities = listOf("tokyo-jap", "indianapolis-uni", "london-uni", "sydney-aus", "reykjavik-ice")
     }
 
     /** The world clock's made-up cities (Settings keeps the real ones; these are put back after). */
@@ -73,9 +76,15 @@ object DebugHooks {
             "timers" -> home(a, 1)
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 3) }
-            "cities" -> { home(a, 3); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("san") }, 400) }
+            "cities" -> { home(a, 3); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }
             "timer_new" -> { val h = home(a, 1); h.postDelayed({ TimerSheet.open(a, h) { _, _ -> } }, 500) }
             "editor" -> { home(a, 0); a.push(EditorScreen(a, 1L), slide = false) }
+            "spotify" -> {
+                home(a, 0)
+                val e = EditorScreen(a, 1L)
+                a.push(e, slide = false)
+                e.postDelayed({ SoundPick.spotify(a, e, "spotify:track:4uLU6hMCjMI75M1A2tKUQC") { _, _ -> } }, 500)
+            }
             "editor_new" -> { home(a, 0); a.push(EditorScreen(a, null), slide = false) }
             "settings" -> { home(a, 0); a.push(SettingsScreen(a), slide = false) }
             "settings_search" -> {

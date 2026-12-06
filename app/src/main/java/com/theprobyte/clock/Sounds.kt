@@ -38,6 +38,7 @@ object Sounds {
     fun nameOf(sound: String, picked: String): String = when {
         sound.isEmpty() -> "The phone's alarm sound"
         sound.startsWith("made:") -> made(sound.removePrefix("made:"))?.name ?: "Chime"
+        Spotify.isSpotify(sound) -> picked.ifEmpty { Spotify.kindWords(sound) }
         picked.isNotEmpty() -> picked
         else -> "A sound on the phone"
     }
@@ -115,6 +116,7 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
         when {
             sound.startsWith("made:") -> if (!made(sound.removePrefix("made:"))) fallback(0)
             sound.isEmpty() -> fallback(0)
+            Spotify.isSpotify(sound) -> spotify(sound)
             else -> play(Uri.parse(sound), "chosen") { fallback(0) }
         }
         main.post(ramp)
@@ -170,12 +172,73 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
 
     private fun volume() = Sounds.riseVolume((System.nanoTime() - startedAt) / 1e9f, rise)
 
+    // ---- Spotify ----
+
+    private var spotifyOn = false
+    private var musicFrom = -1
+    private var musicTo = 0
+
+    /**
+     * Hands the song to Spotify (the ringing screen asks too, as Android may only let a screen open it),
+     * with the media volume up to at least half (from a fifth of that, rising, for a gentle alarm). A play
+     * press after 4 seconds if it's quiet; after 10, still quiet, the phone's alarm sound rings instead.
+     */
+    private fun spotify(sound: String) {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        if (!Spotify.installed(ctx) || am == null) { fallback(0); return }
+        try {
+            musicFrom = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            musicTo = maxOf(musicFrom, (max + 1) / 2)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, if (rise > 0) maxOf(1, musicTo / 5) else musicTo, 0)
+        } catch (e: Exception) { musicFrom = -1 }
+        spotifyOn = true
+        playing = "spotify"
+        Spotify.ringing = sound
+        Spotify.open(ctx, sound)
+        main.postDelayed(nudge, 4000)
+        main.postDelayed(check, 10_000)
+    }
+
+    private val nudge = Runnable { if (!stopped && spotifyOn && !Spotify.playing(ctx)) Spotify.press(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+
+    private val check = Runnable {
+        if (stopped || !spotifyOn || Spotify.playing(ctx)) return@Runnable
+        // Spotify didn't start: never a silent alarm.
+        spotifyOff(pause = false)
+        fallback(0)
+    }
+
+    private fun spotifyOff(pause: Boolean) {
+        if (!spotifyOn) return
+        spotifyOn = false
+        Spotify.ringing = null
+        main.removeCallbacks(nudge)
+        main.removeCallbacks(check)
+        if (pause && Spotify.playing(ctx)) Spotify.press(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        if (musicFrom >= 0) {
+            try { ctx.getSystemService(AudioManager::class.java)?.setStreamVolume(AudioManager.STREAM_MUSIC, musicFrom, 0) } catch (e: Exception) { }
+            musicFrom = -1
+        }
+    }
+
+    private fun spotifyRamp() {
+        if (!spotifyOn || rise <= 0 || musicFrom < 0) return
+        val k = (((System.nanoTime() - startedAt) / 1e9f) / rise).coerceIn(0f, 1f)
+        val want = maxOf(1, Math.round(musicTo * (0.2f + 0.8f * k)))
+        try {
+            val am = ctx.getSystemService(AudioManager::class.java) ?: return
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) < want) am.setStreamVolume(AudioManager.STREAM_MUSIC, want, 0)
+        } catch (e: Exception) { }
+    }
+
     private val ramp = object : Runnable {
         override fun run() {
             if (stopped) return
             val v = volume()
             try { player?.setVolume(v, v) } catch (e: Exception) { }
             try { track?.setVolume(v) } catch (e: Exception) { }
+            spotifyRamp()
             if (v < 1f) main.postDelayed(this, 200)
         }
     }
@@ -197,6 +260,7 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
     fun stop() {
         stopped = true
         main.removeCallbacks(ramp)
+        spotifyOff(pause = true)
         releasePlayer()
         releaseTrack()
         playing = "none"

@@ -94,6 +94,27 @@ class RingActivity : Activity() {
         Ringing.listen(listener)
         minute.run()
         update()
+        spotify()
+    }
+
+    private var spotifyAsked = false
+
+    /**
+     * A Spotify song ringing: this screen asks Spotify too (Android may not let the ringing service open it),
+     * then comes back over it a moment later, so Snooze and Stop stay under the thumb while it plays.
+     */
+    private fun spotify() {
+        val sound = Spotify.ringing ?: return
+        if (spotifyAsked) return
+        spotifyAsked = true
+        time.postDelayed({
+            if (Spotify.ringing == null || Spotify.playing(this)) return@postDelayed
+            if (Spotify.open(this, sound)) time.postDelayed({
+                if (Ringing.current.isNotEmpty()) try {
+                    startActivity(android.content.Intent(this, RingActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                } catch (e: Exception) { }
+            }, 2500)
+        }, 1200)
     }
 
     override fun onStop() {

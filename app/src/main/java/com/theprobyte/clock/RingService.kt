@@ -134,9 +134,9 @@ class RingService : Service() {
         if (ringer == null) {
             val r = Ringer(this) { vibrate(force = true) }
             ringer = r
-            // An alarm's own sound and rise; a timer's is Chime's marimba, at once.
+            // An alarm's own sound and rise; a timer's is the one in Settings (Chime's marimba unless changed), at once.
             if (Ringing.alarm != null) r.start(a?.sound ?: "", if (a?.gentle != false) prefs.rise else 0)
-            else r.start("made:marimba", 0)
+            else r.start(prefs.timerSound, 0)
         }
         if (a?.vibrate != false || Ringing.alarm == null) vibrate(force = false)
         Notify.post(this, Notify.RINGING, Notify.ringing(this))

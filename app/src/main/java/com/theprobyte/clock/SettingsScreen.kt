@@ -36,6 +36,7 @@ object SettingsIndex {
         Entry(SettingsPage.RINGING, "snooze", "Snooze", "snooze later minutes default"),
         Entry(SettingsPage.RINGING, "rise", "Gentle rise", "rise gentle quiet fade in volume loud slowly"),
         Entry(SettingsPage.RINGING, "length", "Rings for", "ring length long stop missed minutes timeout"),
+        Entry(SettingsPage.RINGING, "timersound", "Timers' sound", "timer sound tone music spotify song done ring"),
         Entry(SettingsPage.TIME, "week", "Week starts on", "week start monday sunday saturday first day"),
         Entry(SettingsPage.TIME, "hours", "24-hour time", "24 hour 12 am pm clock time format"),
         Entry(SettingsPage.SURE, "notify", "Notifications", "notifications permission ringing screen allow"),
@@ -433,8 +434,11 @@ class SettingsPageScreen(host: MainActivity, private val which: SettingsPage, pr
             keep("snooze", padded(Ui.pillsRow(context, "Snooze", snoozes.map { "$it min" }, snoozes.indexOf(prefs.snooze).coerceAtLeast(0)) { i -> prefs.snooze = snoozes[i] })),
             keep("rise", padded(Ui.pillsRow(context, "Gentle rise", listOf("Off", "15 s", "30 s", "1 min", "2 min"), rises.indexOf(prefs.rise).coerceAtLeast(0)) { i -> prefs.rise = rises[i] })),
             keep("length", padded(Ui.pillsRow(context, "Rings for", lengths.map { "$it min" }, lengths.indexOf(prefs.ringFor).coerceAtLeast(0)) { i -> prefs.ringFor = lengths[i] })),
+            keep("timersound", SettingsUi.link(context, "Timers' sound", Sounds.nameOf(prefs.timerSound, prefs.timerSoundName)) { v ->
+                SoundPick.open(host, this, v, prefs.timerSound, forTimers = true) { s, n -> prefs.timerSound = s; prefs.timerSoundName = n; build() }
+            }),
         )
-        list.addView(note("Snooze is what each alarm gives unless it has its own. A gentle alarm starts quiet and rises to full over this time. After ringing this long, an alarm stops by itself and a note says you missed it."), Ui.lp())
+        list.addView(note("Snooze is what each alarm gives unless it has its own. An alarm's sound is chosen on the alarm; a Spotify song plays in Spotify, and the phone's alarm sound rings if it doesn't start. A gentle alarm starts quiet and rises to full over this time. After ringing this long, an alarm stops by itself and a note says you missed it."), Ui.lp())
     }
 
     // ---- Days and hours ----
