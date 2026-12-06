@@ -123,7 +123,8 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.addView(RoundButton(context, Glyphs.G.BACK) { leave() }.apply { contentDescription = "Back" })
         if (was != null) {
-            bar.addView(HoldRound(context, Glyphs.G.TRASH, Retro.BRICK, 600L, { host.note("Hold to delete") }) { delete() },
+            // A tap deletes it (the pill brings it back).
+            bar.addView(RoundButton(context, Glyphs.G.TRASH) { Buzz.buzz(it, Buzz.Kind.CONFIRM); delete() }.apply { contentDescription = "Delete"; tint = Retro.BRICK },
                 LinearLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt()).apply { leftMargin = (10 * d).toInt() })
         }
         save = Ui.button(context, "Save", filled = true) { Buzz.buzz(it, Buzz.Kind.CONFIRM); keep() }
