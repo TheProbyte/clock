@@ -90,32 +90,28 @@ class TimersRoom(home: HomeScreen) : Room(home) {
         return MenuPop(ctx, anchor, rows, host::note, beside = true).also { it.open(home) }
     }
 
+    /** A timer in one low row: its ring and time, then +1 min (or reset, paused part way) and play or pause; done: Stop. */
     private fun card(t: Timer): View {
-        val c = Ui.vbox(ctx)
+        val c = Ui.hbox(ctx)
+        c.gravity = Gravity.CENTER_VERTICAL
         c.background = Glass(24 * d, d, null, if (t.ringing) Glass.Depth.FLOAT else Glass.Depth.PANEL).apply {
             if (t.ringing) { glow = Retro.BRICK; glowX = 50 * d; glowY = 50 * d }
         }
-        c.setPadding((14 * d).toInt(), (14 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+        c.setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         val face = TimerFace(ctx, t.id)
         faces.add(face)
-        c.addView(face, Ui.lp())
-        val row = Ui.hbox(ctx)
-        row.gravity = Gravity.CENTER_VERTICAL
+        c.addView(face, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
         if (t.ringing) {
-            row.addView(Ui.button(ctx, "Stop", filled = true, accent = Retro.BRICK) { Timers.reset(ctx, t.id) }, LinearLayout.LayoutParams(0, (48 * d).toInt(), 1f))
+            c.addView(Ui.button(ctx, "Stop", filled = true, accent = Retro.BRICK) { Timers.reset(ctx, t.id) }, LinearLayout.LayoutParams((96 * d).toInt(), (48 * d).toInt()))
         } else {
+            if (!t.running && t.left != t.total) c.addView(GlyphTap(ctx, Glyphs.G.RESTORE) { Timers.reset(ctx, t.id) }.apply { contentDescription = "Reset" })
+            else c.addView(Ui.button(ctx, "+1") { Timers.addMinute(ctx, t.id) }.apply { contentDescription = "Add 1 minute" },
+                LinearLayout.LayoutParams((52 * d).toInt(), (48 * d).toInt()))
             val play = RoundButton(ctx, if (t.running) Glyphs.G.PAUSE else Glyphs.G.PLAY, filled = !t.running) { Timers.toggle(ctx, t.id) }
-            play.size = 48
+            play.size = 52
             play.contentDescription = if (t.running) "Pause" else "Start"
-            row.addView(play)
-            if (!t.running && t.left != t.total) {
-                row.addView(GlyphTap(ctx, Glyphs.G.RESTORE) { Timers.reset(ctx, t.id) }.apply { contentDescription = "Reset" },
-                    LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = (8 * d).toInt() })
-            }
-            row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+            c.addView(play, LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = (8 * d).toInt() })
         }
-        row.addView(Ui.button(ctx, "+1 min") { Timers.addMinute(ctx, t.id) }, LinearLayout.LayoutParams(Ui.WRAP, (48 * d).toInt()).apply { leftMargin = (10 * d).toInt() })
-        c.addView(row, Ui.lp(top = (10 * d).toInt()))
         c.contentDescription = (t.label.ifEmpty { "Timer" }) + ", " + Words.length((t.total / 1000).toInt())
         Hold.attach(c) { _, _ -> menu(c, t) }
         return c
@@ -161,14 +157,14 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.body; fontFeatureSettings = "tnum" }
     private val rf = RectF()
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (88 * d).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (68 * d).toInt())
 
     override fun onDraw(c: Canvas) {
         val t = Store.timer(context, id) ?: return
         val el = SystemClock.elapsedRealtime()
         val left = t.remaining(el).coerceAtLeast(0L)
         val k = if (t.total > 0) (left.toFloat() / t.total).coerceIn(0f, 1f) else 0f
-        val r = height / 2f - 6 * d
+        val r = height / 2f - 5 * d
         val cx = r + 4 * d
         val cy = height / 2f
         ring.strokeWidth = 6 * d
@@ -178,16 +174,16 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
         ring.color = if (urgent) Retro.BRICK else if (t.running) Retro.MUSTARD else Retro.withAlpha(Retro.MUSTARD, 0.55f)
         rf.set(cx - r, cy - r, cx + r, cy + r)
         if (t.ringing) c.drawCircle(cx, cy, r, ring) else c.drawArc(rf, -90f, -360f * k, false, ring)
-        val x = cx + r + 18 * d
+        val x = cx + r + 14 * d
         big.typeface = Fonts.display
-        big.textSize = 38 * d
+        big.textSize = 30 * d
         big.color = if (t.ringing) Retro.BRICK else Retro.INK
         val words = if (t.ringing) "Done" else Words.span(left)
-        c.drawText(words, x, cy + 12 * d, big)
+        c.drawText(words, x, cy + 10 * d, big)
         small.textSize = 13.5f * d
         small.color = Retro.INK
         val name = t.label.ifEmpty { Words.length((t.total / 1000).toInt()) + " timer" }
-        c.drawText(name, x, cy - 30 * d, small)
+        c.drawText(name, x, cy - 19 * d, small)
         small.color = Retro.DIM
         val under = when {
             t.ringing -> "Rang at " + Words.clock(context, System.currentTimeMillis() - (el - t.endsAt).coerceAtLeast(0L))
@@ -195,7 +191,7 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
             left == t.total -> Words.length((t.total / 1000).toInt()) + ", ready"
             else -> "Paused"
         }
-        c.drawText(under, x, cy + 34 * d, small)
+        c.drawText(under, x, cy + 29 * d, small)
     }
 }
 

@@ -257,13 +257,19 @@ class DayLine(ctx: android.content.Context, private val c: Cities.City, private 
             cv.drawRoundRect(rf, hh / 2, hh / 2, p)
             words.textSize = 10.5f * d
             words.color = Retro.DIM
-            words.textAlign = android.graphics.Paint.Align.LEFT
+            words.textAlign = android.graphics.Paint.Align.CENTER
             val h24 = Words.h24(context)
-            val rise = Words.hm(sun.first / 60 % 24, sun.first % 60, h24)
-            val set = Words.hm(sun.second / 60 % 24, sun.second % 60, h24)
-            cv.drawText(rise, x(sun.first.toFloat()).coerceAtMost(r - words.measureText(rise + set) - 16 * d), y + hh + 13 * d, words)
-            words.textAlign = android.graphics.Paint.Align.RIGHT
-            cv.drawText(set, x(sun.second.toFloat()).coerceAtLeast(l + words.measureText(rise + set) + 16 * d), y + hh + 13 * d, words)
+            val rise = Words.hm(Math.floorMod(sun.first, 1440) / 60, Math.floorMod(sun.first, 60), h24)
+            val set = Words.hm(Math.floorMod(sun.second, 1440) / 60, Math.floorMod(sun.second, 60), h24)
+            // Each under its end of the daylight; a short day pushes them apart, and they keep inside the line.
+            val rw = words.measureText(rise); val sw = words.measureText(set)
+            var rx = x(sun.first.toFloat()); var sx = x(sun.second.toFloat())
+            val overlap = (rx + rw / 2 + 12 * d) - (sx - sw / 2)
+            if (overlap > 0) { rx -= overlap / 2; sx += overlap / 2 }
+            rx = rx.coerceIn(l + rw / 2, r - rw / 2 - sw - 12 * d)
+            sx = sx.coerceIn(rx + rw / 2 + 12 * d + sw / 2, r - sw / 2)
+            cv.drawText(rise, rx, y + hh + 13 * d, words)
+            cv.drawText(set, sx, y + hh + 13 * d, words)
         }
         val nx = x(t.hour * 60f + t.minute)
         p.color = Retro.BG

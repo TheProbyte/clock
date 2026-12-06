@@ -228,7 +228,7 @@ object Cities {
         same.firstOrNull { Words.fold(it.name) == last }?.let { return it }
         same.firstOrNull()?.let { return it }
         val off = zone.rules.getStandardOffset(Instant.ofEpochMilli(ms)).totalSeconds / 3600.0
-        return City("here", last, "", id, 40.0, off * 15.0)
+        return City("here", id.substringAfterLast('/').replace('_', ' '), "", id, 40.0, off * 15.0)
     }
 
     /**
