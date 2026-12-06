@@ -1,0 +1,93 @@
+package com.theprobyte.clock
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+
+/**
+ * Debug builds only (never in what's installed from Releases): CI opens each screen over made-up alarms,
+ * timers and a stopwatch with `am start ... --es shot <name>` and takes a screenshot, so every build can
+ * be looked at before it reaches the phone. The made-up things live in memory only (`Store.useDemo`).
+ */
+object DebugHooks {
+    fun handle(a: MainActivity, i: Intent?) {
+        val shot = i?.getStringExtra("shot") ?: return
+        i.removeExtra("shot")
+        // The CI emulator's software graphics stop dead on the eased many-step fade: a plain one for screenshots.
+        Ease.simple = true
+        ChimeApp.prefs(a).autoCheckUpdates = false
+        if (shot == "first") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
+        if (shot == "home_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
+        seed()
+        go(a, shot)
+    }
+
+    /** Made-up things, set as if it were 11:10 at night (times are kept relative to now). */
+    fun seed() {
+        val now = System.currentTimeMillis()
+        val el = SystemClock.elapsedRealtime()
+        val alarms = listOf(
+            Alarm(1L, 6, 30, Days.WEEKDAYS, "Wake up", on = true, sound = "made:dawn", soundName = "Dawn"),
+            Alarm(2L, 8, 15, Days.WEEKEND, "Slow morning", on = true),
+            Alarm(3L, 13, 0, 0, "Call the dentist", on = true, sound = "made:marimba", soundName = "Marimba"),
+            Alarm(4L, 22, 30, Days.EVERY, "Wind down", on = false),
+            Alarm(5L, 5, 45, Days.bit(java.time.DayOfWeek.TUESDAY) or Days.bit(java.time.DayOfWeek.THURSDAY), "Run", on = true),
+        )
+        // The run's next one is skipped.
+        alarms[4].skip = Next.occurrence(alarms[4], now, java.time.ZoneId.systemDefault()) ?: 0L
+        val pasta = Timer(10L, "Pasta", 10 * 60_000L).apply { start(el - 4 * 60_000L - 12_000L, now - 4 * 60_000L - 12_000L) }
+        val tea = Timer(11L, "Tea", 4 * 60_000L).apply { left = 2 * 60_000L + 30_000L }
+        val bread = Timer(12L, "", 45 * 60_000L).apply { start(el - 5 * 60_000L, now - 5 * 60_000L) }
+        val watch = Stopwatch(running = true, startedAt = el - 192_300L, before = 0L).apply {
+            laps.addAll(listOf(61_800L, 118_400L, 183_100L))
+        }
+        Store.useDemo(alarms, listOf(pasta, tea, bread), watch)
+    }
+
+    private fun home(a: MainActivity, room: Int): HomeScreen {
+        a.hideKeyboard()
+        a.undo.dismiss()
+        val h = HomeScreen(a)
+        a.replaceAll(h)
+        h.go(room, animate = false)
+        return h
+    }
+
+    private fun go(a: MainActivity, shot: String) {
+        when (shot) {
+            "home", "shade" -> home(a, 0)
+            "timers" -> home(a, 1)
+            "stopwatch" -> home(a, 2)
+            "world" -> home(a, 3)
+            "editor" -> { home(a, 0); a.push(EditorScreen(a, 1L), slide = false) }
+            "editor_new" -> { home(a, 0); a.push(EditorScreen(a, null), slide = false) }
+            "settings" -> { home(a, 0); a.push(SettingsScreen(a), slide = false) }
+            "settings_search" -> {
+                home(a, 0)
+                val s = SettingsScreen(a)
+                a.push(s, slide = false)
+                s.postDelayed({ s.demoSearch("snooze") }, 400)
+            }
+            else -> {
+                val page = SettingsPage.values().firstOrNull { "settings_" + it.name.lowercase() == shot }
+                home(a, 0)
+                if (page != null) { a.push(SettingsScreen(a), slide = false); a.push(SettingsPageScreen(a, page), slide = false) }
+            }
+        }
+    }
+}
+
+/** Rings a made-up alarm or timer for the ringing screen's screenshot (`--es what ring_alarm|ring_timer|stop`). */
+class DebugRing : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val what = intent.getStringExtra("what") ?: "ring_alarm"
+        if (what == "stop") { RingService.send(context, RingService.STOP); return }
+        val i = Intent(context, RingService::class.java).setAction(RingService.DEBUG)
+        when (what) {
+            "ring_timer" -> i.putExtra("timer", true).putExtra("label", "Pasta")
+            else -> i.putExtra("label", "Wake up")
+        }
+        context.startForegroundService(i)
+    }
+}
