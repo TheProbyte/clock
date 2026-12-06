@@ -385,6 +385,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         val band = Band(ctx)
         band.set(alarms, Store.timers(ctx), now, zone)
         if (opening) band.reveal()
+        Hold.attach(band) { _, _ -> dayMenu(band) }
         into.addView(band, Ui.lp(bottom = (6 * d).toInt()))
         into.addView(Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
             fontFeatureSettings = "tnum"
@@ -479,6 +480,37 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
 
     private var first: Pair<View, Alarm>? = null
 
+    /** The band held: the day's light, what rings in it, and a new alarm or skipping the next. */
+    private fun dayMenu(band: Band): Held {
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val alarms = Store.alarms(ctx)
+        val next = Next.soonest(alarms, now, zone)
+        val f = ArrayList<Pair<String, String>>()
+        band.sun()?.let { (rise, set) ->
+            f.add(Words.clock(ctx, rise) to "Sunrise")
+            f.add(Words.clock(ctx, set) to "Sunset")
+            val m = ((set - rise) / 60_000L).toInt().coerceAtLeast(0)
+            f.add("${m / 60} h ${m % 60} min" to "Daylight")
+        }
+        val rings = Next.between(alarms, now, now + 24 * 3600_000L, zone).size
+        f.add(rings.toString() to if (rings == 1) "Alarm in 24 h" else "Alarms in 24 h")
+        if (next != null) {
+            f.add(Words.clock(ctx, next.second) to "Next rings")
+            f.add(Words.until(next.second - now).removePrefix("in ") to "Sleep if you go now")
+        }
+        val running = Store.timers(ctx).count { it.running }
+        if (running > 0) f.add(running.toString() to if (running == 1) "Timer running" else "Timers running")
+        val rows = ArrayList<MenuPop.Row>()
+        rows.add(MenuPop.Row("New alarm", Glyphs.G.PLUS) { create(band) })
+        if (next != null && next.first.repeats && !Alarms.skipping(next.first, now)) rows.add(MenuPop.Row("Skip the next one", Glyphs.G.SKIP) {
+            Alarms.skipNext(ctx, next.first.id)
+            host.undo.show("Skipped the ${Words.clock(ctx, next.second)} alarm") { Alarms.unskip(ctx, next.first.id) }
+        })
+        val sub = "Here, " + Words.clock(ctx, now) + " now"
+        return MenuPop(ctx, band, rows, host::note, beside = true, header = Facts.view(ctx, "The next 24 hours", sub, f)).also { it.open(home) }
+    }
+
     /** Opens the first card's menu, as a hold would (for screenshots). */
     fun demoMenu() { first?.let { (v, a) -> menu(v, a) } }
 
@@ -507,7 +539,27 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         })
         rows.add(MenuPop.Row("Change", Glyphs.G.EDIT) { host.push(EditorScreen(host, a.id)) })
         rows.add(MenuPop.Row("Delete", Glyphs.G.TRASH, Retro.BRICK, holdMs = 600L) { delete(a.id) })
-        return MenuPop(ctx, anchor, rows, host::note, beside = true).also { it.open(home) }
+        return MenuPop(ctx, anchor, rows, host::note, beside = true, header = facts(a, now)).also { it.open(home) }
+    }
+
+    /** What a held alarm says about itself: when it rings next, how long till then, its days, sound and snooze. */
+    private fun facts(a: Alarm, now: Long): View {
+        val zone = ZoneId.systemDefault()
+        val h24 = Words.h24(ctx)
+        val at = if (a.on) Next.ring(a, now, zone) else null
+        val prefs = ChimeApp.prefs(ctx)
+        val f = ArrayList<Pair<String, String>>()
+        if (at != null) {
+            f.add(Words.day(at, now).replaceFirstChar { it.uppercase() } to "Rings")
+            f.add(Words.until(at - now).removePrefix("in ") to "From now")
+        }
+        f.add((if (a.repeats) Days.words(a.days, Words.weekStart(ctx)) else "Once") to "Days")
+        f.add("${if (a.snooze > 0) a.snooze else prefs.snooze} min" to "Snooze")
+        f.add(Sounds.nameOf(a.sound, a.soundName) to "Sound")
+        f.add((if (a.gentle) "Gently" else "At once") + (if (a.vibrate) ", buzzing" else "") to "Rises")
+        val sub = if (at != null) Alarms.state(ctx, a, now) else "Off"
+        return Facts.view(ctx, Words.hm(a.hour, a.minute, h24) + if (a.name.isNotEmpty()) " · " + a.name else "", sub, f,
+            if (a.on) Retro.MUSTARD else Retro.DIM)
     }
 
     private fun delete(id: Long) {
@@ -601,6 +653,9 @@ class Band(ctx: Context) : View(ctx) {
         growClock.rest()
         postInvalidateOnAnimation()
     }
+
+    /** Today's sunrise and sunset, if the sun rises and sets here today. */
+    fun sun(): Pair<Long, Long>? = if (sun) rise to set else null
 
     fun set(alarms: List<Alarm>, timers: List<Timer>, now: Long, zone: ZoneId) {
         this.now = now

@@ -63,6 +63,7 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
         face = f
         if (opening) f.reveal()
         f.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); toggle() }
+        Hold.attach(f) { _, _ -> details(f) }
         stage.addView(f, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
 
         // The small button: Lap while running, Reset while paused; faded away at 0.
@@ -124,6 +125,43 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
             Store.editStopwatch(ctx) { it.reset() }
             host.undo.show("Stopwatch reset") { Store.editStopwatch(ctx) { w -> w.before = kept.before; w.laps.clear(); w.laps.addAll(kept.laps) } }
         }
+    }
+
+    /** Held: the time so far, the laps (fastest, slowest, the usual one) and what can be done. */
+    private fun details(anchor: View): Held {
+        val s = watch()
+        val e = SystemClock.elapsedRealtime()
+        val total = s.total(e)
+        val splits = s.splits()
+        val sub = when {
+            s.running && s.startedWall > 0L -> "Running since " + Words.clock(ctx, s.startedWall - s.before)
+            s.running -> "Running"
+            total > 0L -> "Paused"
+            else -> "Tap the face to start"
+        }
+        val facts = ArrayList<Pair<String, String>>()
+        facts.add(hundredths(total) to "So far")
+        facts.add(splits.size.toString() to if (splits.size == 1) "Lap" else "Laps")
+        if (splits.size >= 2) {
+            facts.add(hundredths(splits.min()) to "Fastest")
+            facts.add(hundredths(splits.max()) to "Slowest")
+            facts.add(hundredths(splits.sum() / splits.size) to "Average lap")
+            facts.add(hundredths(splits.max() - splits.min()) to "Spread")
+        }
+        val rows = ArrayList<MenuPop.Row>()
+        if (s.running) rows.add(MenuPop.Row("Lap", Glyphs.G.FLAG) { sidePressed() })
+        rows.add(MenuPop.Row(if (s.running) "Pause" else if (total > 0L) "Go on" else "Start", if (s.running) Glyphs.G.PAUSE else Glyphs.G.PLAY) { toggle() })
+        if (splits.isNotEmpty()) rows.add(MenuPop.Row("Copy the times", Glyphs.G.COPY) {
+            val text = buildString {
+                for ((i, sp) in splits.withIndex()) append("Lap ${i + 1}  ${hundredths(sp)}  ${hundredths(s.laps[i])}\n")
+                append("Total  ${hundredths(s.total(SystemClock.elapsedRealtime()))}")
+            }
+            ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Stopwatch", text))
+            host.note("Times copied")
+        })
+        if (!s.running && total > 0L) rows.add(MenuPop.Row("Reset", Glyphs.G.RESTORE, gap = true) { sidePressed() })
+        val header = Facts.view(ctx, "Stopwatch", sub, facts, if (s.running) Retro.MUSTARD else Retro.TEAL)
+        return MenuPop(ctx, anchor, rows, host::note, beside = true, header = header).also { it.open(home) }
     }
 
     /** Every lap, in a sheet (newest first). */

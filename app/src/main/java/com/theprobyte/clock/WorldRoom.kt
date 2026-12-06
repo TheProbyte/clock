@@ -93,7 +93,30 @@ class WorldRoom(home: HomeScreen) : Room(home) {
             home.refresh()
             host.undo.show("${c.name} taken away") { prefs.cities = before; home.refresh() }
         })
-        return MenuPop(ctx, anchor, rows, host::note, beside = true).also { it.open(home) }
+        return MenuPop(ctx, anchor, rows, host::note, beside = true, header = facts(c)).also { it.open(home) }
+    }
+
+    /** A held city: its date and time, how far apart, and its sunrise, sunset and daylight today. */
+    private fun facts(c: Cities.City): View {
+        val now = System.currentTimeMillis()
+        val there = ZoneId.of(c.zone)
+        val t = Instant.ofEpochMilli(now).atZone(there)
+        val h24 = Words.h24(ctx)
+        val f = ArrayList<Pair<String, String>>()
+        f.add(Words.hm(t.hour, t.minute, h24) to "There now")
+        f.add(Cities.apart(now, there, ZoneId.systemDefault()).replaceFirstChar { it.uppercase() } to "From here")
+        Cities.sunTimes(t.toLocalDate(), c.lat, c.lon, there)?.let { (rise, set) ->
+            f.add(Words.hm(rise / 60, rise % 60, h24) to "Sunrise")
+            f.add(Words.hm(set / 60, set % 60, h24) to "Sunset")
+            val day = (set - rise).coerceAtLeast(0)
+            f.add("${day / 60} h ${day % 60} min" to "Daylight")
+        }
+        f.add(t.zone.id.substringAfterLast('/').replace('_', ' ') + " time" to "Zone")
+        val date = t.toLocalDate()
+        val sub = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + ", " +
+            date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + " " + date.dayOfMonth
+        val place = if (c.region.isNotEmpty()) "${c.name}, ${c.region}" else "${c.name}, ${c.country}"
+        return Facts.view(ctx, place, sub, f, when (Cities.light(c, now)) { Cities.Light.DAY -> Retro.MUSTARD; Cities.Light.DUSK -> Retro.ORANGE; Cities.Light.NIGHT -> Retro.TEAL })
     }
 }
 

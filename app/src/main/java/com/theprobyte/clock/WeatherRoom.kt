@@ -25,14 +25,16 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
 
     override fun aside(): String {
         val f = Weather.forecast(ctx) ?: return if (Weather.fetching) "Asking…" else ""
-        val mins = ((System.currentTimeMillis() - f.got) / 60_000L).toInt()
-        val ago = when {
-            Weather.fetching -> "updating"
+        return Weather.placeName(ctx) + " · " + if (Weather.fetching) "updating" else ago(f.got)
+    }
+
+    private fun ago(got: Long): String {
+        val mins = ((System.currentTimeMillis() - got) / 60_000L).toInt()
+        return when {
             mins < 2 -> "just now"
             mins < 60 -> "$mins min ago"
             else -> "${mins / 60} h ago"
         }
-        return Weather.placeName(ctx) + " · " + ago
     }
 
     private fun ask(force: Boolean) {
@@ -61,7 +63,9 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         alarmLine(f)?.let { into.addView(it, Ui.lp(bottom = (10 * d).toInt())) }
         val hv = HoursView(ctx, f)
         into.addView(hv, Ui.lp(bottom = (10 * d).toInt()))
+        Hold.attach(hv) { rx, _ -> hv.hourAt(rx)?.let { hourMenu(hv, f, it) } }
         val dv = DaysView(ctx, f)
+        Hold.attach(dv) { _, ry -> dv.dayAt(ry)?.let { dayMenu(dv, f, it) } }
         into.addView(dv, Ui.lp(bottom = (8 * d).toInt()))
         if (opening) { hv.reveal(); dv.reveal() }
         place(into)
@@ -96,7 +100,61 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         c.contentDescription = "Now ${n.temp} degrees, ${Weather.words(n.code, n.day)}. Tap to ask again"
         Ui.pressable(c, 0.97f)
         c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
+        Hold.attach(c) { _, _ -> nowMenu(c, f) }
         return c
+    }
+
+    private fun unit(f: Weather.Forecast) = if (f.mph) "mph" else "km/h"
+
+    /** Now, held: how it feels, the wind and damp, today's rain and light, and asking again. */
+    private fun nowMenu(anchor: View, f: Weather.Forecast): Held {
+        val n = f.now
+        val today = f.days.firstOrNull()
+        val facts = ArrayList<Pair<String, String>>()
+        facts.add("${n.feels}°" to "Feels like")
+        facts.add("${n.humidity}%" to "Damp")
+        facts.add("${n.wind} ${unit(f)}" to "Wind")
+        if (today != null) {
+            facts.add("${today.rain}%" to "Rain today")
+            facts.add("${today.high}° / ${today.low}°" to "High and low")
+            if (today.rise > 0L) {
+                facts.add(Words.clock(ctx, today.rise) to "Sunrise")
+                facts.add(Words.clock(ctx, today.set) to "Sunset")
+            }
+        }
+        facts.add(ago(f.got).replaceFirstChar { it.uppercase() } to "Asked")
+        val rows = ArrayList<MenuPop.Row>()
+        rows.add(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) })
+        if (!Weather.located(ctx)) rows.add(MenuPop.Row("Use where you are", Glyphs.G.PIN) {
+            host.ask(Manifest.permission.ACCESS_COARSE_LOCATION) { ok -> if (ok) { ChimeApp.prefs(ctx).weatherAt = 0L; ask(true) }; home.refresh() }
+        })
+        val header = Facts.view(ctx, "${n.temp}° · " + Weather.words(n.code, n.day), Weather.placeName(ctx), facts)
+        return MenuPop(ctx, anchor, rows, host::note, beside = true, header = header).also { it.open(home) }
+    }
+
+    private fun hourMenu(anchor: View, f: Weather.Forecast, h: Weather.Hour): Held {
+        val facts = listOf("${h.temp}°" to "Temperature", "${h.rain}%" to "Chance of rain", (if (h.day) "Day" else "Night") to "Light")
+        val header = Facts.view(ctx, Words.day(h.at, System.currentTimeMillis()).replaceFirstChar { it.uppercase() } + ", " + Words.clock(ctx, h.at),
+            Weather.words(h.code, h.day), facts)
+        return MenuPop(ctx, anchor, listOf(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) }), host::note, beside = true, header = header).also { it.open(home) }
+    }
+
+    private fun dayMenu(anchor: View, f: Weather.Forecast, day: Weather.Day): Held {
+        val facts = ArrayList<Pair<String, String>>()
+        facts.add("${day.high}°" to "High")
+        facts.add("${day.low}°" to "Low")
+        facts.add("${day.rain}%" to "Chance of rain")
+        if (day.rise > 0L && day.set > day.rise) {
+            facts.add(Words.clock(ctx, day.rise) to "Sunrise")
+            facts.add(Words.clock(ctx, day.set) to "Sunset")
+            val m = ((day.set - day.rise) / 60_000L).toInt()
+            facts.add("${m / 60} h ${m % 60} min" to "Daylight")
+        }
+        val date = Instant.ofEpochMilli(day.at + 12 * 3600_000L).atZone(ZoneId.systemDefault()).toLocalDate()
+        val title = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + ", " +
+            date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + date.dayOfMonth
+        val header = Facts.view(ctx, title, Weather.words(day.code), facts, if (day.rain >= 50) Retro.TEAL else Retro.MUSTARD)
+        return MenuPop(ctx, anchor, listOf(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) }), host::note, beside = true, header = header).also { it.open(home) }
     }
 
     /** "At your 6:30 AM alarm: 31°, light snow", when the next alarm is within the forecast. */
@@ -237,6 +295,17 @@ class HoursView(ctx: Context, f: Weather.Forecast) : View(ctx) {
     private val grow = Spring(1f, 70f, 1f)
     private val clock = Motion.Clock()
 
+    private val spot = IntArray(2)
+
+    /** The hour under a finger at [rawX] on the screen. */
+    fun hourAt(rawX: Float): Weather.Hour? {
+        if (hours.isEmpty()) return null
+        getLocationOnScreen(spot)
+        val step = (width - 28 * d) / hours.size
+        val i = ((rawX - spot[0] - 14 * d) / step).toInt().coerceIn(0, hours.size - 1)
+        return hours[i]
+    }
+
     /** The line draws itself in from now, the hours' skies and words coming with it. */
     fun reveal() {
         if (!Motion.on) return
@@ -331,6 +400,16 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
     private val grow = Array(5) { Spring(1f, 150f, 0.72f) }
     private val clock = Motion.Clock()
     private var growing = false
+
+    private val spot = IntArray(2)
+
+    /** The day under a finger at [rawY] on the screen. */
+    fun dayAt(rawY: Float): Weather.Day? {
+        if (days.isEmpty()) return null
+        getLocationOnScreen(spot)
+        val i = ((rawY - spot[1] - 6 * d) / rowH).toInt().coerceIn(0, days.size - 1)
+        return days[i]
+    }
 
     /** Each day's bar grows out from its middle, one after another. */
     fun reveal() {
