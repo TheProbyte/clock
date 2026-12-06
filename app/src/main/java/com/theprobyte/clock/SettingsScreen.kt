@@ -187,7 +187,7 @@ class SettingsScreen(host: MainActivity) : Screen(host) {
         val head = Ui.vbox(context)
         head.setPadding((4 * d).toInt(), (28 * d).toInt(), 0, (18 * d).toInt())
         head.addView(Ui.title(context, "Settings", 36f))
-        head.addView(Ui.text(context, "Chime ${BuildInfo.version(context)} · only ever online for its own updates", 13f, Fonts.body, Retro.DIM), Ui.lp(top = (2 * d).toInt()))
+        head.addView(Ui.text(context, "Chime ${BuildInfo.version(context)} · online only for updates and the weather", 13f, Fonts.body, Retro.DIM), Ui.lp(top = (2 * d).toInt()))
         page.content.setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (10 * d).toInt())
         page.content.addView(head, Ui.lp())
         page.content.addView(list, Ui.lp())
@@ -557,7 +557,7 @@ class SettingsPageScreen(host: MainActivity, private val which: SettingsPage, pr
     // ---- Help ----
 
     private fun help() {
-        group(Ui.row(context, "Chime ${BuildInfo.version(context)}", "Made for one phone, in Bloom's, Vault's, Notes' and Crate's family. It never sends anything anywhere"))
+        group(Ui.row(context, "Chime ${BuildInfo.version(context)}", "Made for one phone, in Bloom's, Vault's, Notes' and Crate's family. It asks only for its updates and the weather, which is told a place and nothing else"))
         gap()
         // What's done by holding, swiping or dragging, which nothing on the screen shows.
         list.addView(Ui.label(context, "Gestures"), Ui.lp(top = (6 * d).toInt(), bottom = (8 * d).toInt()))
