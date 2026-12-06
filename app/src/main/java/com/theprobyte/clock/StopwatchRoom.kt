@@ -212,9 +212,9 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
  * The stopwatch's face, a button in itself, glass like every button: 60 ticks lighting round as the seconds
  * go, a mustard tail sweeping behind the second's dot, the minutes of the hour as a thin teal ring inside,
  * the time big in the middle (hundredths smaller) and this lap or what a tap does under it. Starting and
- * pausing fade its light in and out (`live`); nothing pops. Reset winds it back to 0 (`windBack`): the
- * hand runs backwards, the ticks go out and the time counts down. Redrawn every frame only while it runs
- * or something on it is still moving.
+ * pausing fade its light in and out (`live`); nothing pops. Reset is still (`windBack`): nothing runs
+ * back; the dot, its tail, the lit ticks and the minutes' ring fade out where they are, and the time fades
+ * over to 0:00.00. Redrawn every frame only while it runs or something on it is still moving.
  */
 @SuppressLint("ViewConstructor")
 class WatchFace(ctx: Context) : View(ctx) {
@@ -234,9 +234,9 @@ class WatchFace(ctx: Context) : View(ctx) {
     private var shadedFor = 0f
     private val turn = android.graphics.Matrix()
     /** How lit the face is: 1 while running, fading as it pauses. */
-    private val live = Motion.text(0f)
-    /** Winding back: from 1 (where it was) to 0, while [from] is what it showed. */
-    private val wind = Motion.text(0f)
+    private val live = Motion.gentle(0f)
+    /** Resetting: from 1 (where it was) to 0, while [from] is what it showed. */
+    private val wind = Motion.gentle(0f)
     private var from = 0L
     /** A soft flash of the second's dot on a lap. */
     private val flash = Motion.settle(0f)
@@ -320,13 +320,11 @@ class WatchFace(ctx: Context) : View(ctx) {
         val rv = round.value
         val winding = wind.value > 0.0005f && from > 0L
         val k = wind.value.coerceIn(0f, 1f)
-        val total = if (winding) (from * k).toLong() else s.total(e)
-        val lv = if (winding) k else live.value.coerceIn(0f, 1f)
-        // While winding, the hand runs back at most once round plus its seconds, then home.
-        val sec = if (winding) {
-            val p0 = (from % 60_000L) / 1000f + if (from >= 60_000L) 60f else 0f
-            (p0 * k) % 60f
-        } else (total % 60_000L) / 1000f
+        // Resetting, everything stays where it was and only its light goes: [out] from 1 to 0.
+        val out = if (winding) k * k * (3f - 2f * k) else 1f
+        val total = if (winding) from else s.total(e)
+        val lv = if (winding) minOf(out, live.value.coerceIn(0f, 1f).coerceAtLeast(0.35f)) else live.value.coerceIn(0f, 1f)
+        val sec = (total % 60_000L) / 1000f
         val cx = width / 2f
         val cy = height / 2f
         val r = minOf(width, height) / 2f - 14 * d
@@ -360,7 +358,9 @@ class WatchFace(ctx: Context) : View(ctx) {
             val ca = COS[i]; val sa = SIN[i]
             val long = i % 5 == 0
             val lit = total > 0 && i <= sec.toInt()
-            tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
+            val unlit = Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
+            tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else unlit
+            if (lit && out < 1f) tick.color = Retro.blend(unlit, tick.color, out)
             // Arriving, the ticks come in round the face, one after another.
             val tf = if (rv < 1f) ((rv * 66f - i) / 6f).coerceIn(0f, 1f) else 1f
             if (tf < 1f) tick.color = Retro.withAlpha(tick.color, tf)
@@ -376,14 +376,14 @@ class WatchFace(ctx: Context) : View(ctx) {
         if (deg > 0.3f) {
             ring.strokeWidth = 3f * d
             ring.strokeCap = Paint.Cap.BUTT
-            ring.color = Retro.withAlpha(Retro.TEAL, 0.75f * (deg / 8f).coerceAtMost(1f) * (0.5f + 0.5f * lv))
+            ring.color = Retro.withAlpha(Retro.TEAL, 0.75f * (deg / 8f).coerceAtMost(1f) * (0.5f + 0.5f * lv) * out)
             rf.set(cx - ir, cy - ir, cx + ir, cy + ir)
             c.drawArc(rf, -90f, deg, false, ring)
         }
 
         if (total > 0) {
-            // Winding back to 0, the dot fades as it nears the top, so it's gone by the time it lands (no pop).
-            val fade = if (winding) { val q = (k / 0.35f).coerceIn(0f, 1f); q * q * (3f - 2f * q) } else 1f
+            // Resetting, the dot fades where it is, its size easing down with it (no pop).
+            val fade = out
             val a = Math.toRadians(sec * 6.0 - 90.0)
             val dx = cx + cos(a).toFloat() * (r + 1 * d)
             val dy = cy + sin(a).toFloat() * (r + 1 * d)
@@ -399,11 +399,14 @@ class WatchFace(ctx: Context) : View(ctx) {
 
         // The time: minutes and seconds big, hundredths smaller beside them (written into kept letters,
         // so a running stopwatch makes nothing new each frame; sized again only when it gains a digit).
-        val n = clockInto(mainBuf, total)
-        csBuf[1] = '0' + ((total.coerceAtLeast(0L) / 100) % 10).toInt()
-        csBuf[2] = '0' + ((total.coerceAtLeast(0L) / 10) % 10).toInt()
+        // Resetting, the time it showed fades out and 0:00.00 fades in in its place.
+        val showing = if (winding && out < 0.5f) 0L else total
+        val ta = if (winding) (if (out >= 0.5f) (out - 0.5f) * 2f else (0.5f - out) * 2f) else 1f
+        val n = clockInto(mainBuf, showing)
+        csBuf[1] = '0' + ((showing.coerceAtLeast(0L) / 100) % 10).toInt()
+        csBuf[2] = '0' + ((showing.coerceAtLeast(0L) / 10) % 10).toInt()
         big.typeface = Fonts.display
-        big.color = if (total == 0L) Retro.withAlpha(Retro.INK, 0.55f) else Retro.INK
+        big.color = Retro.withAlpha(if (showing == 0L) Retro.withAlpha(Retro.INK, 0.55f) else Retro.INK, ta)
         if (n != sizedFor || r != sizedR) {
             sizedFor = n; sizedR = r
             big.textSize = (r * 0.38f).coerceAtMost(60 * d)
@@ -420,7 +423,7 @@ class WatchFace(ctx: Context) : View(ctx) {
         big.textSize = size
         bigCells.draw(c, big, mainBuf, n, x0, base)
         big.textSize = size * 0.5f
-        big.color = Retro.DIM
+        big.color = Retro.withAlpha(Retro.DIM, ta)
         csCells.draw(c, big, csBuf, 3, x0 + mw, base)
 
         small.textSize = 13 * d
@@ -441,7 +444,7 @@ class WatchFace(ctx: Context) : View(ctx) {
             small.textAlign = Paint.Align.CENTER
         } else {
             val under = when {
-                winding -> "Back to 0"
+                winding -> "Reset"
                 total == 0L -> "Tap to start"
                 s.running -> "Tap to pause"
                 else -> "Paused · tap to go on"
