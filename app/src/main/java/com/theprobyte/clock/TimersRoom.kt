@@ -20,12 +20,14 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Timers: as many at once as you like, each a slim glass row (a small ring draining round the time left with
- * play or pause in it, its name, the time left and when it ends; a quiet +1 at the end, or reset once paused
- * part way). Tap a row to pause or go on; one that's done glows brick, and a tap stops it. Hold a row:
- * rename, reset, held Delete (with undo). Under them, the lengths you use as small chips (a tap starts one,
- * hold to take it away), and nearest the thumb the dial: turn it to a length (once round is an hour), tap
- * its middle to start, and it unwinds to 0 for the next. Type, small beside it, opens the keypad.
+ * Timers. Nearest the thumb, the big dial and under it 4 lengths (5, 10, 15 and 20 minutes). Tap a length,
+ * or turn the dial and tap its middle, and the timer runs on the dial itself, as the stopwatch does: tap it
+ * to pause and go on. Swipe it up and it glides up into a slim glass bar over the dial (`TimerGhost`), and the
+ * dial is free for the next; starting another while one is on the dial sends that one up the same way. Each
+ * bar: a small ring draining round the time left with play or pause in it, its name, the time left and when
+ * it ends; tap it to pause or go on, +1 at its end while it runs, a cross (delete, with undo) while it waits.
+ * A timer that has rung is done with and goes by itself. Hold the dial's middle (with nothing on it) to type
+ * a length; hold a timer for what it is.
  */
 class TimersRoom(home: HomeScreen) : Room(home) {
     override val title = "Timers"
@@ -33,9 +35,10 @@ class TimersRoom(home: HomeScreen) : Room(home) {
     private var rows: LinearLayout? = null
     private var chips: LinearLayout? = null
     private var dial: TimerDial? = null
-    /** Each timer's row, by id, kept while the timer is: changes move it on in place. */
+    /** Each bar, by id, kept while the timer is: changes move it on in place. */
     private val shown = LinkedHashMap<Long, TimerRow>()
-    private var chipsFor: List<Int> = emptyList()
+    /** Bars a timer is still gliding up into from the dial: they stay hidden until it lands. */
+    private val arriving = HashSet<Long>()
 
     override fun aside(): String {
         val ts = Store.timers(ctx)
@@ -50,16 +53,16 @@ class TimersRoom(home: HomeScreen) : Room(home) {
 
     override val ticks get() = Store.timers(ctx).any { it.running || it.ringing }
 
-    override fun second() { for (f in faces) f.invalidate() }
+    override fun second() { for (f in faces) f.invalidate(); dial?.invalidate() }
 
     /** The keypad, for a length to the second and a name (or hold the dial's middle). */
     override fun create(v: View) {
-        TimerSheet.open(host, home) { sec, label -> Timers.start(ctx, sec, label) }
+        TimerSheet.open(host, home) { sec, label -> startOnDial(sec, label) }
     }
 
     override fun focus(): View? = dial
 
-    override fun gone() { rows = null; chips = null; dial = null; shown.clear(); faces.clear(); chipsFor = emptyList() }
+    override fun gone() { rows = null; chips = null; dial = null; shown.clear(); faces.clear(); arriving.clear() }
 
     /** Opens the first timer's details, as a hold would (for screenshots). */
     fun demoHold() { val row = shown.values.firstOrNull() ?: return; Store.timer(ctx, row.id)?.let { menu(row, it) } }
@@ -67,39 +70,81 @@ class TimersRoom(home: HomeScreen) : Room(home) {
     /** Screenshots: the dial turned to [m] minutes. */
     fun demoDial(m: Int) = dial?.show(m)
 
+    /** Screenshots: the dial's timer on its way up into its bar, held [k] of the way. */
+    fun demoLift(k: Float) {
+        val dl = dial ?: return
+        val id = Timers.onDial.takeIf { it != 0L } ?: return
+        lift(id, dl.shape()) { Timers.onDial = 0L }
+        home.postDelayed({ ghost?.hold(k) }, 120L)
+    }
+
+    private val actions = object : TimerDial.Acts {
+        override fun start(sec: Int) = startOnDial(sec, "")
+        override fun keypad(v: View) = create(v)
+        override fun toggle(id: Long) {
+            val t = Store.timer(ctx, id) ?: return
+            if (t.ringing) Timers.reset(ctx, id) else Timers.toggle(ctx, id)
+        }
+        override fun details(v: View, id: Long) { Store.timer(ctx, id)?.let { menu(v, it) } }
+        override fun sendUp(id: Long, from: TimerDial.Shape) = lift(id, from) { Timers.onDial = 0L }
+    }
+
     override fun build(into: LinearLayout) {
-        shown.clear(); faces.clear(); chipsFor = emptyList()
+        shown.clear(); faces.clear(); arriving.clear()
         val r = Ui.vbox(ctx)
         rows = r
         into.addView(r, Ui.lp())
-        val dl = TimerDial(ctx, start = { sec -> Timers.start(ctx, sec) }, held = { create(it) })
+        val dl = TimerDial(ctx, actions)
         dial = dl
         into.addView(dl, Ui.lp(top = (2 * d).toInt()))
         if (opening) dl.reveal()
-        // The lengths you use, under the dial, nearest the thumb.
+        // 4 lengths under the dial, nearest the thumb: a tap starts one on the dial.
         val ch = Ui.hbox(ctx)
         ch.gravity = Gravity.CENTER_HORIZONTAL
         chips = ch
+        for ((i, sec) in LENGTHS.withIndex()) {
+            val chip = Ui.text(ctx, Words.length(sec), 13.5f, Fonts.bodyMedium, Retro.INK).apply {
+                gravity = Gravity.CENTER
+                fontFeatureSettings = "tnum"
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
+                background = Lens(d)
+                isSingleLine = true
+                contentDescription = "Start a " + Words.length(sec) + " timer"
+                Ui.pressable(this, 0.92f)
+            }
+            chip.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); startOnDial(sec, "") }
+            ch.addView(chip, LinearLayout.LayoutParams(Ui.WRAP, (38 * d).toInt()).apply { if (i > 0) leftMargin = (8 * d).toInt() })
+        }
         into.addView(ch, Ui.lp(top = (6 * d).toInt(), bottom = (4 * d).toInt()))
         fill(false)
     }
 
-    /** Timers changing move only the rows and chips: the dial keeps turning (or unwinding) where it is. */
+    /** Timers changing move only the bars and the dial's timer: nothing is built again. */
     override fun update(): Boolean {
         if (rows == null) return false
         fill(true)
         return true
     }
 
+    /** A new timer on the dial; one already there glides up into its bar first. */
+    private fun startOnDial(sec: Int, label: String) {
+        val dl = dial
+        val old = Timers.onDial
+        if (dl != null && old != 0L && Store.timer(ctx, old) != null) lift(old, dl.shape()) { Timers.start(ctx, sec, label, dial = true) }
+        else { Timers.start(ctx, sec, label, dial = true); fill(true) }
+    }
+
     private fun fill(animate: Boolean) {
         val r = rows ?: return
+        val all = Store.timers(ctx).sortedBy { it.id }
+        if (all.none { it.id == Timers.onDial }) Timers.onDial = 0L
         // In the order they were made, so nothing changes places as one pauses, goes on or rings.
-        val timers = Store.timers(ctx).sortedBy { it.id }
+        val timers = all.filter { it.id != Timers.onDial }
         val ids = timers.map { it.id }
         if (ids != shown.keys.toList()) {
             val moving = (0 until r.childCount).map { r.getChildAt(it) } + listOfNotNull(dial, chips)
             Motion.flip(moving) {
-                // Gone ones fade where they were; new ones fade in where they land.
+                // Gone ones fade where they were; new ones fade in where they land (or wait for the glass).
                 for (id in shown.keys.toList()) if (id !in ids) {
                     val row = shown.remove(id) ?: continue
                     faces.remove(row.face)
@@ -111,62 +156,68 @@ class TimersRoom(home: HomeScreen) : Room(home) {
                     shown[t.id] = row
                     faces.add(row.face)
                     r.addView(row, i.coerceAtMost(r.childCount), Ui.lp(bottom = (8 * d).toInt()))
-                    if (animate) { Motion.put(row, false); Motion.show(row, true, lift = 12f) }
+                    if (t.id in arriving) row.alpha = 0f
+                    else if (animate) { Motion.put(row, false); Motion.show(row, true, lift = 12f) }
                 }
             }
         }
         for (row in shown.values) row.update(animate)
-        fillChips(animate)
+        dial?.hold(Timers.onDial, animate)
     }
 
-    private fun fillChips(animate: Boolean) {
-        val ch = chips ?: return
-        val want = lengths()
-        if (want == chipsFor) return
-        chipsFor = want
-        ch.removeAllViews()
-        for ((i, sec) in want.withIndex()) {
-            val chip = Ui.text(ctx, Words.length(sec), 13.5f, Fonts.bodyMedium, Retro.INK).apply {
-                gravity = Gravity.CENTER
-                fontFeatureSettings = "tnum"
-                setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
-                background = Lens(d)
-                isSingleLine = true
-                contentDescription = "Start a " + Words.length(sec) + " timer"
-            }
-            chip.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); Timers.start(ctx, sec) }
-            Hold.attach(chip) { _, _ -> chipMenu(chip, sec) }
-            ch.addView(chip, LinearLayout.LayoutParams(Ui.WRAP, (38 * d).toInt()).apply { if (i > 0) leftMargin = (8 * d).toInt() })
-        }
-        if (animate) Motion.enter((0 until ch.childCount).map { ch.getChildAt(it) }, step = 46L)
-    }
+    // ---------------------------------------------------------------- the dial's timer gliding up
 
-    /** 4 lengths: the ones you used (newest first), filled up with usual ones; smallest first. */
-    private fun lengths(): List<Int> {
-        val used = ChimeApp.prefs(ctx).presets
-        val usual = listOf(60, 300, 600, 1500, 1800, 3600)
-        return (used + usual.filter { it !in used }).take(4).sorted()
-    }
+    private var ghost: TimerGhost? = null
 
-    private fun chipMenu(anchor: View, sec: Int): Held {
-        val prefs = ChimeApp.prefs(ctx)
-        val rows = listOf(MenuPop.Row("Start it", Glyphs.G.PLAY) { Timers.start(ctx, sec) },
-            MenuPop.Row("Take away", Glyphs.G.CLOSE, Retro.BRICK) {
-            val before = prefs.presets
-            prefs.presets = before.filter { it != sec }
-            // A usual one taken away is kept out by putting the next usual one ahead of it.
-            if (sec !in before) prefs.presets = (lengths().filter { it != sec } + listOf(60, 300, 600, 1500, 1800, 3600).filter { it != sec }).distinct().take(4)
-            fill(true)
-            host.undo.show(Words.length(sec) + " taken away") { prefs.presets = before; fill(true) }
-        })
-        val ends = Words.clock(ctx, System.currentTimeMillis() + sec * 1000L)
-        val header = Facts.view(ctx, Words.length(sec), "Started now, it ends at $ends", emptyList())
-        return MenuPop(ctx, anchor, rows, host::note, beside = true, header = header).also { it.open(home) }
+    /** Where [v] is on home: as drawn now, or as laid out ([laid]: its own glide aside). */
+    private fun spot(v: View, out: FloatArray, laid: Boolean) {
+        val a = IntArray(2); val b = IntArray(2)
+        v.getLocationInWindow(a); home.getLocationInWindow(b)
+        out[0] = (a[0] - b[0]) - if (laid) v.translationX else 0f
+        out[1] = (a[1] - b[1]) - if (laid) v.translationY else 0f
     }
 
     /**
-     * A timer in one slim row: tap it to pause or go on (done: to stop); +1 or reset, quiet, at the end,
-     * changing into each other as it pauses and goes on. Hold it for what it is and what can be done.
+     * Timer [id] leaves the dial as glass ([from], where the dial drew it) and glides up into its bar: [change]
+     * takes it off the dial (or puts the next one on), the bars make room, and the glass lands on its bar.
+     */
+    private fun lift(id: Long, from: TimerDial.Shape, change: () -> Unit) {
+        val dl = dial
+        if (dl == null || !Motion.on || !home.isAttachedToWindow) { change(); fill(true); return }
+        ghost?.land()
+        val at = FloatArray(2)
+        spot(dl, at, laid = false)
+        val g = TimerGhost(ctx, id, from.moved(at[0], at[1]))
+        ghost = g
+        home.addView(g, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        arriving.add(id)
+        dl.letGo()
+        change()
+        fill(true)
+        val row = shown[id]
+        if (row == null) { arriving.remove(id); g.land(); return }
+        home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                home.viewTreeObserver.removeOnPreDrawListener(this)
+                val p = FloatArray(2)
+                spot(row, p, laid = true)
+                g.fly(TimerGhost.bar(row, p[0], p[1], d)) {
+                    arriving.remove(id)
+                    if (ghost === g) ghost = null
+                    // The real bar comes up under the glass as the glass lets go.
+                    val s = Motion.gentle(row.alpha)
+                    s.to(1f)
+                    Motion.run(row, s, { row.alpha = it.coerceIn(0f, 1f) }, { row.alpha = 1f })
+                }
+                return true
+            }
+        })
+        Buzz.buzz(home, Buzz.Kind.RISE)
+    }
+
+    /**
+     * A timer in one slim glass bar: tap it to pause or go on (done: to stop); +1 at its end while it runs,
+     * a cross while it waits (taps away, with undo). Hold it for what it is and what can be done.
      */
     @SuppressLint("ViewConstructor")
     inner class TimerRow(val id: Long) : LinearLayout(ctx) {
@@ -186,10 +237,9 @@ class TimersRoom(home: HomeScreen) : Room(home) {
             Hold.attach(face) { _, _ -> Store.timer(ctx, id)?.let { menu(this, it) } }
             addView(face, LayoutParams(0, Ui.WRAP, 1f))
             end.setOnClickListener {
-                if (Store.timer(ctx, id) == null) return@setOnClickListener
+                val t = Store.timer(ctx, id) ?: return@setOnClickListener
                 Buzz.buzz(it, Buzz.Kind.TICK)
-                if (end.resets) Timers.reset(ctx, id) else Timers.addMinute(ctx, id)
-                if (!end.resets) face.bump()
+                if (end.deletes) delete(t) else { Timers.addMinute(ctx, id); face.bump() }
             }
             addView(end, LayoutParams((46 * d).toInt(), (46 * d).toInt()))
             update(false)
@@ -203,21 +253,23 @@ class TimersRoom(home: HomeScreen) : Room(home) {
                     if (t.ringing) { glow = Retro.BRICK; glowX = 40 * d; glowY = 30 * d }
                 }
             }
-            end.set(resets = !t.running && !t.ringing && t.left != t.total, animate = animate)
+            end.set(deletes = !t.running && !t.ringing, animate = animate)
             face.invalidate()
             contentDescription = (t.label.ifEmpty { "Timer" }) + ", " + Words.length((t.total / 1000).toInt())
         }
+    }
+
+    private fun delete(t: Timer) {
+        if (t.ringing) RingService.send(ctx, RingService.STOP)
+        val gone = Timers.remove(ctx, t.id) ?: return
+        host.undo.show("Timer deleted") { Store.editTimers(ctx, "undo delete") { it.add(gone) } }
     }
 
     private fun menu(anchor: View, t: Timer): Held {
         val rows = ArrayList<MenuPop.Row>()
         rows.add(MenuPop.Row("Rename", Glyphs.G.EDIT) { rename(t) })
         if (t.left != t.total || t.running) rows.add(MenuPop.Row("Reset", Glyphs.G.RESTORE) { Timers.reset(ctx, t.id) })
-        rows.add(MenuPop.Row("Delete", Glyphs.G.TRASH, Retro.BRICK, holdMs = 600L) {
-            if (t.ringing) RingService.send(ctx, RingService.STOP)
-            val gone = Timers.remove(ctx, t.id) ?: return@Row
-            host.undo.show("Timer deleted") { Store.editTimers(ctx, "undo delete") { it.add(gone) } }
-        })
+        rows.add(MenuPop.Row("Delete", Glyphs.G.TRASH, Retro.BRICK, gap = true) { delete(t) })
         val el = SystemClock.elapsedRealtime()
         val left = t.remaining(el).coerceAtLeast(0L)
         val total = (t.total / 1000).toInt()
@@ -250,6 +302,11 @@ class TimersRoom(home: HomeScreen) : Room(home) {
         home.addView(s, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         s.open()
         input.postDelayed({ input.requestFocus(); input.setSelection(input.text.length); host.showKeyboard(input) }, 250)
+    }
+
+    private companion object {
+        /** The lengths under the dial: 5, 10, 15 and 20 minutes. */
+        val LENGTHS = listOf(300, 600, 900, 1200)
     }
 }
 
@@ -398,7 +455,7 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
     }
 }
 
-/** A timer row's quiet end: +1 while it runs or waits, reset once paused part way; the two turn into each other. */
+/** A timer bar's quiet end: +1 while it runs, a cross (delete) while it waits; the two turn into each other. */
 @SuppressLint("ViewConstructor")
 class EndTap(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
@@ -406,7 +463,7 @@ class EndTap(ctx: Context) : View(ctx) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG)
     private val k = Motion.pop(-1f)
     private val clock = Motion.Clock()
-    var resets = false
+    var deletes = false
         private set
 
     init {
@@ -415,10 +472,10 @@ class EndTap(ctx: Context) : View(ctx) {
         Ui.pressable(this, 0.9f)
     }
 
-    fun set(resets: Boolean, animate: Boolean) {
-        this.resets = resets
-        contentDescription = if (resets) "Reset" else "Add a minute"
-        val want = if (resets) 1f else 0f
+    fun set(deletes: Boolean, animate: Boolean) {
+        this.deletes = deletes
+        contentDescription = if (deletes) "Delete" else "Add a minute"
+        val want = if (deletes) 1f else 0f
         if (!animate || !Motion.on || k.value < 0f) { k.snap(want); invalidate(); return }
         if (k.target == want) return
         k.to(want)
@@ -433,7 +490,7 @@ class EndTap(ctx: Context) : View(ctx) {
         val cx = width / 2f
         val cy = height / 2f
         val kv = k.value
-        // +1 turns away as reset turns in.
+        // +1 turns away as the cross turns in.
         val plus = (1f - kv).coerceIn(0f, 1f)
         if (plus > 0.01f) {
             ink.textSize = 15 * d
@@ -447,19 +504,37 @@ class EndTap(ctx: Context) : View(ctx) {
             line.color = Retro.withAlpha(Retro.INK, 0.75f * back)
             line.strokeWidth = 1.7f * d
             c.save(); c.rotate(90f * (1f - kv), cx, cy)
-            Glyphs.draw(c, Glyphs.G.RESTORE, cx, cy, 18 * d * (0.7f + 0.3f * back), line)
+            Glyphs.draw(c, Glyphs.G.CLOSE, cx, cy, 16 * d * (0.7f + 0.3f * back), line)
             c.restore()
         }
     }
 }
 
 /**
- * The dial for a new timer, near the thumb: put a thumb on the ring and turn it (once round is an hour,
- * round again adds hours, up to 12), landing on a whole minute with a tick for each; flicked, it spins on
- * and slows. The length sits big in the middle; tap the middle to start it, and the dial unwinds to 0.
+ * The big dial, near the thumb. With nothing on it, it sets a new timer: put a thumb on the ring and turn it
+ * (once round is an hour, round again adds hours, up to 12), landing on a whole minute with a tick for each;
+ * flicked, it spins on and slows. Tap the middle to start it there; hold the middle for the keypad.
+ * With a timer on it ([hold]), it is that timer, as the stopwatch's face is: the ring drains round as the time
+ * goes, its ticks going out, a dot at its end; the time big in the middle. Tap to pause or go on (done: to
+ * stop), hold for what it is, swipe it up to send it into a bar (`Acts.sendUp`). The two fade into each
+ * other; a new timer's ring winds up round as it starts.
  */
 @SuppressLint("ViewConstructor")
-class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held: (View) -> Unit = {}) : View(ctx) {
+class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
+    interface Acts {
+        fun start(sec: Int)
+        fun keypad(v: View)
+        fun toggle(id: Long)
+        fun details(v: View, id: Long)
+        fun sendUp(id: Long, from: Shape)
+    }
+
+    /** Where the dial draws its timer: the glass disc, the ring and the time (for the glass that glides up). */
+    class Shape(val cx: Float, val cy: Float, val half: Float, val ringR: Float, val ringW: Float,
+                val textCx: Float, val textBase: Float, val textSize: Float) {
+        fun moved(dx: Float, dy: Float) = Shape(cx + dx, cy + dy, half, ringR, ringW, textCx + dx, textBase + dy, textSize)
+    }
+
     private val d = resources.displayMetrics.density
     /** Minutes, as a float while it turns (0 to 720). */
     private var at = 0f
@@ -477,7 +552,7 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     private var shadedFor = 0f
 
     private var gripped = false
-    /** On the ring, but not yet known: turning it, or swiping past it to the next room. */
+    /** On the ring (or on a timer), but not yet known: turning it, swiping it up, or swiping past it to the next room. */
     private var deciding = false
     private var tapping = false
     private val holdMiddle = Runnable {
@@ -485,7 +560,7 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
         tapping = false
         press.to(0f); animateNow()
         Buzz.buzz(this, Buzz.Kind.LONG)
-        held(this)
+        if (showing != 0L) acts.details(this, showing) else acts.keypad(this)
     }
     private var downX = 0f
     private var downY = 0f
@@ -495,14 +570,31 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     private var spinning = false
     private val land = Motion.settle()
     private var landing = false
-    /** Unwinding to 0 after a start (or a press on the middle, while it's held). */
-    private val unwind = Motion.text(0f)
-    private var unwinding = false
     private val press = Motion.press()
     private var lastWhole = 0
     private var buzzedAt = 0L
     /** 0 → 1 as the ticks come in round the ring, arriving. */
     private val round = Spring(1f, 60f, 1f)
+
+    /** The timer on the dial (0: none), and how much it shows (0: setting, 1: the timer). */
+    var showing = 0L
+        private set
+    private val mode = Motion.gentle(0f)
+    /** A new timer's ring winding up round, 0 → 1. */
+    private val wind = Motion.gentle(1f)
+    /** Its share left, gliding from one second to the next. */
+    private val share = Motion.text(-1f)
+    /** Swiped up: how far (px, 0 or less), and springing back if let go short. */
+    private var liftY = 0f
+    private var lifting = false
+    private val liftBack = Motion.sheet(0f)
+    private var liftingBack = false
+    private var liftV = 0f
+    /** The timer as last drawn: it fades out from there when it's done and goes. */
+    private var lastSeen: Timer? = null
+    private val tcells = Cells()
+    private var tchars = CharArray(0)
+    private var tfor = Long.MIN_VALUE
 
     fun reveal() {
         if (!Motion.on) return
@@ -517,8 +609,35 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     /** Screenshots: the dial set to [m] minutes. */
     fun show(m: Int) { at = m.toFloat(); lastWhole = m; contentDescription = said(); invalidate() }
 
+    /** Its timer has gone up as glass: the dial lets it go at once (the glass carries it), no fading copy. */
+    fun letGo() { lastSeen = null; liftY = 0f; lifting = false; liftingBack = false; invalidate() }
+
+    /** Timer [id] on the dial (0: none, it sets a new one). */
+    fun hold(id: Long, animate: Boolean) {
+        if (id == showing) return
+        val was = showing
+        showing = id
+        share.snap(-1f)
+        tfor = Long.MIN_VALUE
+        lifting = false; liftingBack = false; liftY = 0f
+        if (id != 0L) { at = 0f; lastWhole = 0; spinning = false; landing = false }
+        val on = Motion.on && animate && isAttachedToWindow
+        if (id != 0L && on) { wind.snap(0f); wind.to(1f) } else wind.snap(1f)
+        val want = if (id != 0L) 1f else 0f
+        if (on) mode.to(want) else mode.snap(want)
+        if (was == 0L && id != 0L && !on) mode.snap(1f)
+        contentDescription = said()
+        animateNow()
+    }
+
     private val minutes get() = Math.round(at).coerceIn(0, most.toInt())
-    private fun said() = if (minutes == 0) "Timer dial. Turn the ring to set a length" else "Timer dial, ${Words.length(minutes * 60)}. Tap the middle to start, hold it to type a time"
+    private fun said(): String {
+        if (showing != 0L) {
+            val t = Store.timer(context, showing)
+            return (t?.label?.ifEmpty { null } ?: "Timer") + " on the dial. Tap to pause or go on, swipe up to keep it above"
+        }
+        return if (minutes == 0) "Timer dial. Turn the ring to set a length" else "Timer dial, ${Words.length(minutes * 60)}. Tap the middle to start, hold it to type a time"
+    }
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
@@ -529,6 +648,17 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     private val cy get() = height / 2f
     private val outer get() = minOf(width, height) / 2f - 14 * d
     private val inner get() = outer - 34 * d
+    private val textSize get() = (inner * 0.42f).coerceAtMost(58 * d)
+
+    /** How small the timer gets as it's swiped up (1 resting, smaller as it goes). */
+    private fun liftScale() = 1f - 0.3f * (-liftY / (170 * d)).coerceIn(0f, 1f)
+
+    /** Where the timer is drawn now (swiped up a way, or resting). */
+    fun shape(): Shape {
+        val sc = liftScale()
+        val y = cy + liftY
+        return Shape(cx, y, inner * sc, (outer - 17 * d) * sc, 6 * d * sc, cx, y + textSize * 0.3f * sc, textSize * sc)
+    }
 
     private fun angleOf(x: Float, y: Float) = Math.toDegrees(atan2((y - cy).toDouble(), (x - cx).toDouble())).toFloat()
 
@@ -543,18 +673,19 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     }
 
     /**
-     * The ring turns under a thumb going round it; a thumb going sideways across it (anywhere but the knob)
-     * is swiping to the next room, and is let go to home. The middle: tap to start, hold for the keypad.
+     * Setting: the ring turns under a thumb going round it; a thumb going sideways across it (anywhere but the
+     * knob) is swiping to the next room, and is let go to home. The middle: tap to start, hold for the keypad.
+     * A timer on it: tap, hold, swipe up; sideways is home's.
      */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (showing != 0L) return timerTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val r = hypot(e.x - cx, e.y - cy)
                 if (r > outer + 22 * d) return false
                 downX = e.x; downY = e.y
                 spinning = false; landing = false; v = 0f
-                if (unwinding) { unwinding = false; at = unwind.value.coerceAtLeast(0f) }
                 gripped = false
                 deciding = r > inner - 12 * d
                 tapping = !deciding
@@ -622,6 +753,74 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
         return true
     }
 
+    private fun timerTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hypot(e.x - cx, e.y - cy) > outer + 22 * d) return false
+                downX = e.x; downY = e.y
+                deciding = true; tapping = true; lifting = false
+                liftingBack = false; liftY = 0f; liftV = 0f
+                lastT = System.nanoTime()
+                parent?.requestDisallowInterceptTouchEvent(true)
+                press.to(1f); animateNow()
+                postDelayed(holdMiddle, Motion.HOLD_MS)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.x - downX
+                val dy = e.y - downY
+                if (tapping && hypot(dx, dy) > 10 * d) { tapping = false; removeCallbacks(holdMiddle); press.to(0f); animateNow() }
+                if (deciding) {
+                    if (hypot(dx, dy) < 10 * d) return true
+                    deciding = false
+                    if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f || dy > 0f) {
+                        // Sideways is a swipe between rooms; down is nothing.
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
+                    lifting = true
+                    Buzz.buzz(this, Buzz.Kind.SOFT)
+                }
+                if (lifting) {
+                    val t = System.nanoTime()
+                    val dt = ((t - lastT) / 1e9f).coerceAtLeast(0.004f)
+                    lastT = t
+                    // Up with the finger; down past where it rests only a little.
+                    val y = if (dy < 0f) dy else dy * 0.2f
+                    liftV = liftV * 0.6f + ((y - liftY) / dt) * 0.4f
+                    liftY = y.coerceAtMost(0f)
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                removeCallbacks(holdMiddle)
+                deciding = false
+                if (tapping) {
+                    tapping = false
+                    press.to(0f)
+                    if (e.actionMasked == MotionEvent.ACTION_UP) { Buzz.buzz(this, Buzz.Kind.TICK); acts.toggle(showing) }
+                    animateNow()
+                    return true
+                }
+                if (lifting) {
+                    lifting = false
+                    if (e.actionMasked == MotionEvent.ACTION_UP && (liftY < -64 * d || liftV < -900 * d)) {
+                        val from = shape()
+                        liftY = 0f
+                        acts.sendUp(showing, from)
+                    } else {
+                        liftBack.snap(liftY, liftV)
+                        liftBack.to(0f)
+                        liftingBack = true
+                        animateNow()
+                    }
+                }
+            }
+        }
+        return true
+    }
+
     private fun tapped() {
         val m = minutes
         if (m <= 0) {
@@ -630,14 +829,8 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
             return
         }
         Buzz.buzz(this, Buzz.Kind.CONFIRM)
-        start(m * 60)
-        // Unwind to 0 for the next one.
         spinning = false; landing = false
-        if (!Motion.on) { at = 0f; lastWhole = 0; contentDescription = said(); invalidate(); return }
-        unwind.snap(at)
-        unwind.to(0f)
-        unwinding = true
-        animateNow()
+        acts.start(m * 60)
     }
 
     private fun settle(fromSpin: Boolean) {
@@ -678,14 +871,19 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
             moved()
             if (still) { landing = false; at = land.target; moved() } else moving = true
         }
-        if (unwinding) {
-            val still = !unwind.step(dt, nowMs)
-            at = unwind.value.coerceAtLeast(0f)
-            if (still) { unwinding = false; at = 0f; lastWhole = 0; contentDescription = said() } else moving = true
+        if (liftingBack) {
+            if (liftBack.step(dt, nowMs)) moving = true else liftingBack = false
+            liftY = liftBack.value.coerceAtMost(0f)
         }
         if (press.step(dt, nowMs)) moving = true
+        if (mode.step(dt, nowMs)) moving = true
+        if (wind.step(dt, nowMs)) moving = true
         if (round.value < 1f && round.step(dt, nowMs)) moving = true
         val rv = round.value
+        val m1 = mode.value.coerceIn(0f, 1f)
+        val m0 = 1f - m1
+        val t = (if (showing != 0L) Store.timer(context, showing) else null)?.also { lastSeen = it }
+            ?: if (m1 > 0.01f) lastSeen else null
 
         val o = outer
         val tr = o - 17 * d
@@ -695,6 +893,9 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
             disc.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.075f), Retro.withAlpha(Retro.INK, 0.025f), android.graphics.Shader.TileMode.CLAMP)
             rim.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.22f), Retro.withAlpha(Retro.INK, 0f), android.graphics.Shader.TileMode.CLAMP)
         }
+        // Swiped up, the timer (disc, ring, ticks and time) goes up with the finger, getting smaller.
+        val lifted = liftY < -0.5f && t != null
+        if (lifted) { c.save(); val sc = liftScale(); c.translate(0f, liftY); c.scale(sc, sc, cx, cy) }
         val pk = press.value.coerceIn(0f, 1.2f)
         val ir = inner * (1f - 0.04f * pk)
         c.drawCircle(cx, cy, ir, disc)
@@ -703,50 +904,233 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
         ring.strokeWidth = 26 * d
         ring.color = Retro.withAlpha(Retro.INK, if (gripped) 0.08f else 0.045f)
         c.drawCircle(cx, cy, tr, ring)
+
+        // The timer's share left (gliding between seconds), its ring winding up round as it starts.
+        val el = SystemClock.elapsedRealtime()
+        val left = t?.remaining(el)?.coerceAtLeast(0L) ?: 0L
+        val k = if (t != null && t.total > 0) (left.toFloat() / t.total).coerceIn(0f, 1f) else 0f
+        if (t != null) {
+            if (share.value < 0f || !Motion.on) share.snap(k) else if (share.target != k) share.to(k)
+            if (share.step(dt, nowMs)) moving = true
+        }
+        val sk = share.value.coerceIn(0f, 1f) * wind.value.coerceIn(0f, 1f)
+        val done = t?.ringing == true
+        val urgent = t != null && t.running && left < 10_000L
+        val tone = if (done || urgent) Retro.BRICK else Retro.MUSTARD
+        val runK = if (t?.running == true || done) 1f else 0.6f
+
         for (i in 0 until 60) {
             val a = Math.toRadians(i * 6.0 - 90.0)
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             val long = i % 5 == 0
-            tick.color = Retro.withAlpha(Retro.INK, (if (long) 0.34f else 0.14f) * (if (rv < 1f) ((rv * 66f - i) / 6f).coerceIn(0f, 1f) else 1f))
+            val unlit = Retro.withAlpha(Retro.INK, (if (long) 0.34f else 0.14f))
+            // A timer's ticks are lit for the time it has left, going out as it goes.
+            val lit = m1 > 0f && i < sk * 60f
+            tick.color = if (lit) Retro.blend(unlit, Retro.withAlpha(tone, (if (long) 0.95f else 0.7f) * runK), m1) else unlit
+            if (rv < 1f) tick.color = Retro.withAlpha(tick.color, ((rv * 66f - i) / 6f).coerceIn(0f, 1f))
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
             val r1 = tr - (if (long) 7 else 4) * d
             val r2 = tr + (if (long) 7 else 4) * d
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r2, cy + sa * r2, tick)
         }
-        // How far it's turned: whole hours as a full faint ring, the minutes over it in mustard.
-        val m = at.coerceIn(0f, most)
-        val hours = (m / 60f).toInt()
-        val part = m - hours * 60
         rf.set(cx - tr, cy - tr, cx + tr, cy + tr)
-        ring.strokeWidth = 6 * d
-        if (hours > 0) {
-            ring.color = Retro.withAlpha(Retro.MUSTARD, 0.3f)
-            c.drawCircle(cx, cy, tr, ring)
-        }
-        if (part > 0.05f) {
-            ring.color = Retro.withAlpha(Retro.MUSTARD, 0.85f * (part / 2f).coerceAtMost(1f).coerceAtLeast(if (hours > 0) 1f else 0f))
-            c.drawArc(rf, -90f, part * 6f, false, ring)
-        }
-        // The knob where it's set, with a soft light.
-        val ka = Math.toRadians(part * 6.0 - 90.0)
-        val kx = cx + cos(ka).toFloat() * tr
-        val ky = cy + sin(ka).toFloat() * tr
-        glow.color = Retro.withAlpha(Retro.MUSTARD, if (gripped) 0.24f else 0.14f)
-        c.drawCircle(kx, ky, (if (gripped) 22 else 18) * d, glow)
-        knob.color = if (m > 0.05f) Retro.MUSTARD else Retro.withAlpha(Retro.MUSTARD, 0.6f)
-        c.drawCircle(kx, ky, (if (gripped) 12 else 10) * d, knob)
 
-        // The length, big, and what a tap does.
-        val whole = minutes
-        val words = if (whole == 0) "0:00" else Words.span(whole * 60_000L)
-        big.typeface = Fonts.display
-        big.color = if (whole == 0) Retro.withAlpha(Retro.INK, 0.45f) else Retro.INK
-        big.textSize = (ir * 0.42f).coerceAtMost(58 * d)
-        c.drawText(words, cx, cy + big.textSize * 0.3f, big)
-        small.textSize = 13 * d
-        small.color = if (whole == 0) Retro.DIM else Retro.MUSTARD
-        c.drawText(if (unwinding) "Started" else if (whole == 0) "Turn it, or hold to type" else "Tap to start", cx, cy + big.textSize * 0.3f + 26 * d, small)
+        // Setting: how far it's turned (whole hours as a full faint ring, the minutes over it), the knob, the length.
+        if (m0 > 0.01f) {
+            val m = at.coerceIn(0f, most)
+            val hours = (m / 60f).toInt()
+            val part = m - hours * 60
+            ring.strokeWidth = 6 * d
+            if (hours > 0) {
+                ring.color = Retro.withAlpha(Retro.MUSTARD, 0.3f * m0)
+                c.drawCircle(cx, cy, tr, ring)
+            }
+            if (part > 0.05f) {
+                ring.color = Retro.withAlpha(Retro.MUSTARD, 0.85f * m0 * (part / 2f).coerceAtMost(1f).coerceAtLeast(if (hours > 0) 1f else 0f))
+                c.drawArc(rf, -90f, part * 6f, false, ring)
+            }
+            val ka = Math.toRadians(part * 6.0 - 90.0)
+            val kx = cx + cos(ka).toFloat() * tr
+            val ky = cy + sin(ka).toFloat() * tr
+            glow.color = Retro.withAlpha(Retro.MUSTARD, (if (gripped) 0.24f else 0.14f) * m0)
+            c.drawCircle(kx, ky, (if (gripped) 22 else 18) * d, glow)
+            knob.color = Retro.withAlpha(if (m > 0.05f) Retro.MUSTARD else Retro.withAlpha(Retro.MUSTARD, 0.6f), m0)
+            c.drawCircle(kx, ky, (if (gripped) 12 else 10) * d, knob)
+            val whole = minutes
+            val words = if (whole == 0) "0:00" else Words.span(whole * 60_000L)
+            big.typeface = Fonts.display
+            big.color = Retro.withAlpha(if (whole == 0) Retro.withAlpha(Retro.INK, 0.45f) else Retro.INK, m0)
+            big.textSize = (ir * 0.42f).coerceAtMost(58 * d)
+            c.drawText(words, cx, cy + big.textSize * 0.3f, big)
+            small.textSize = 13 * d
+            small.color = Retro.withAlpha(if (whole == 0) Retro.DIM else Retro.MUSTARD, m0)
+            c.drawText(if (whole == 0) "Turn it, or hold to type" else "Tap to start", cx, cy + big.textSize * 0.3f + 26 * d, small)
+        }
+
+        // A timer: its ring draining round, a dot at its end, the time left big, and what a tap does.
+        if (t != null && m1 > 0.01f) {
+            ring.strokeWidth = 6 * d
+            ring.color = Retro.withAlpha(tone, 0.85f * m1 * runK)
+            if (sk > 0.001f) c.drawArc(rf, -90f, 360f * sk, false, ring)
+            val ea = Math.toRadians(360.0 * sk - 90.0)
+            val ex = cx + cos(ea).toFloat() * tr
+            val ey = cy + sin(ea).toFloat() * tr
+            glow.color = Retro.withAlpha(tone, 0.16f * m1)
+            c.drawCircle(ex, ey, 16 * d, glow)
+            knob.color = Retro.withAlpha(tone, m1)
+            c.drawCircle(ex, ey, 7 * d, knob)
+            // The time left (written into kept letters once a second, in even cells so it never wobbles).
+            val sec = if (done) -1L else (left + 999) / 1000
+            if (sec != tfor) { tfor = sec; tchars = (if (done) "Done" else Words.span(left)).toCharArray() }
+            big.typeface = Fonts.display
+            big.textSize = textSize
+            big.color = Retro.withAlpha(if (done) Retro.BRICK else if (t.running) Retro.INK else Retro.withAlpha(Retro.INK, 0.6f), m1)
+            big.textAlign = Paint.Align.LEFT
+            val w = tcells.width(big, tchars, tchars.size)
+            tcells.draw(c, big, tchars, tchars.size, cx - w / 2f, cy + textSize * 0.3f)
+            big.textAlign = Paint.Align.CENTER
+            small.textSize = 13 * d
+            if (t.label.isNotEmpty()) {
+                small.color = Retro.withAlpha(Retro.DIM, m1)
+                c.drawText(t.label, cx, cy - textSize * 0.62f, small)
+            }
+            small.color = Retro.withAlpha(if (done) Retro.BRICK else Retro.MUSTARD, m1)
+            c.drawText(when { done -> "Done · tap to stop"; t.running -> "Tap to pause"; else -> "Paused · tap to go on" }, cx, cy + textSize * 0.3f + 26 * d, small)
+            // A small mark at the top of the glass: it goes up.
+            if (!lifted) {
+                tick.strokeWidth = 1.8f * d
+                tick.color = Retro.withAlpha(Retro.INK, 0.28f * m1)
+                val my = cy - ir + 16 * d
+                c.drawLine(cx - 7 * d, my + 4 * d, cx, my, tick)
+                c.drawLine(cx, my, cx + 7 * d, my + 4 * d, tick)
+            }
+        }
+        if (lifted) c.restore()
+        if ((moving || t?.running == true && share.value != share.target) && isShown) postInvalidateOnAnimation() else clock.rest()
+    }
+}
+
+/**
+ * The dial's timer gliding up into its bar: glass (frosted, as every panel) that starts as the dial's disc
+ * with its ring and time where the dial drew them, and becomes the bar, the ring shrinking to the bar's small
+ * one and the time sliding to the bar's right, its name and when it ends coming in. The real bar shows under
+ * it as it lands, and it goes.
+ */
+@SuppressLint("ViewConstructor")
+class TimerGhost(ctx: Context, private val id: Long, private val from: TimerDial.Shape) : View(ctx) {
+    /** Where it lands: the bar's box and where its ring and time sit. */
+    class Bar(val l: Float, val t: Float, val r: Float, val b: Float, val ringX: Float, val ringR: Float, val ringW: Float,
+              val textRight: Float, val textBase: Float, val textSize: Float, val wordsX: Float)
+
+    companion object {
+        /** Where the bar [row] (at [x], [y] on home) draws its ring and time (as `TimerFace` does). */
+        fun bar(row: View, x: Float, y: Float, d: Float): Bar {
+            val h = row.height.toFloat()
+            val cy = y + h / 2f
+            val ringX = x + 10 * d + 23 * d
+            return Bar(x, y, x + row.width, y + h, ringX, 19 * d, 3.5f * d, x + row.width - 6 * d - 46 * d - 6 * d, cy + 9 * d, 26 * d, ringX + 19 * d + 12 * d)
+        }
+    }
+
+    private val d = resources.displayMetrics.density
+    private val glass = Glass(22 * d, d, null, Glass.Depth.FLOAT).also { it.callback = this }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.display; fontFeatureSettings = "tnum"; textAlign = Paint.Align.LEFT }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+    private val rf = RectF()
+    private val clock = Motion.Clock()
+    private val k = Motion.gentle(0f)
+    private val fade = Motion.gentle(1f)
+    private var to: Bar? = null
+    private var landed: () -> Unit = {}
+    private var leaving = false
+    private var held = -1f
+
+    init { isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun verifyDrawable(who: android.graphics.drawable.Drawable) = who === glass || super.verifyDrawable(who)
+
+    fun fly(bar: Bar, then: () -> Unit) {
+        to = bar
+        landed = then
+        k.to(1f)
+        clock.rest()
+        postInvalidateOnAnimation()
+    }
+
+    /** Screenshots: held [f] of the way. */
+    fun hold(f: Float) { held = f; invalidate() }
+
+    /** Lets go at once (another glide started, or nowhere to land). */
+    fun land() { (parent as? android.view.ViewGroup)?.removeView(this) }
+
+    private fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
+
+    override fun onDraw(c: Canvas) {
+        val dt = clock.dt(); val now = clock.nowMs
+        var moving = k.step(dt, now)
+        if (leaving) moving = fade.step(dt, now) or moving
+        val bar = to
+        val f = if (held >= 0f) held else if (bar == null) 0f else k.value.coerceIn(0f, 1.05f)
+        val e = f.coerceIn(0f, 1f)
+        val t = Store.timer(context, id)
+        val fk = if (leaving) fade.value.coerceIn(0f, 1f) else 1f
+        if (fk <= 0.01f) { land(); return }
+        // Letting go, all of it fades as one (its grain and edge light too).
+        if (fk < 1f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * fk).toInt())
+        try { drawGlass(c, bar, f, e, t) } finally { if (fk < 1f) c.restore() }
+        if (held >= 0f) return
+        if (!moving && bar != null && !leaving) {
+            // Landed: the bar shows under it, and it fades.
+            leaving = true
+            landed()
+            fade.snap(1f); fade.to(0f)
+            moving = true
+        }
         if (moving && isShown) postInvalidateOnAnimation() else clock.rest()
+    }
+
+    private fun drawGlass(c: Canvas, bar: Bar?, f: Float, e: Float, t: Timer?) {
+        val alpha = 1f
+        // The glass: the dial's disc (a circle) becoming the bar (a long rounded box).
+        val l0 = from.cx - from.half; val t0 = from.cy - from.half; val r0 = from.cx + from.half; val b0 = from.cy + from.half
+        val l = lerp(l0, bar?.l ?: l0, f); val tp = lerp(t0, bar?.t ?: t0, f)
+        val r = lerp(r0, bar?.r ?: r0, f); val b = lerp(b0, bar?.b ?: b0, f)
+        glass.radius = lerp(from.half, 22 * d, e)
+        glass.setBounds(l.toInt(), tp.toInt(), r.toInt(), b.toInt())
+        glass.draw(c)
+        if (t == null) return
+        val left = t.remaining(SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val share = if (t.total > 0) (left.toFloat() / t.total).coerceIn(0f, 1f) else 0f
+        // The ring: the dial's big one shrinking to the bar's small one at its left.
+        val rx = lerp(from.cx, bar?.ringX ?: from.cx, f)
+        val ry = lerp(from.cy, ((bar?.t ?: t0) + (bar?.b ?: b0)) / 2f, f)
+        val rr = lerp(from.ringR, bar?.ringR ?: from.ringR, f)
+        ring.strokeWidth = lerp(from.ringW, bar?.ringW ?: from.ringW, f)
+        ring.color = Retro.withAlpha(Retro.INK, 0.08f * alpha)
+        c.drawCircle(rx, ry, rr, ring)
+        ring.color = Retro.withAlpha(if (t.ringing) Retro.BRICK else Retro.MUSTARD, alpha * (if (t.running) 1f else 0.6f))
+        rf.set(rx - rr, ry - rr, rx + rr, ry + rr)
+        // The dial's ring drains clockwise from the top, the bar's back the other way: it turns over as it goes.
+        c.drawArc(rf, -90f, lerp(360f, -360f, e) * share, false, ring)
+        // The time: from the dial's middle to the bar's right.
+        val words = if (t.ringing) "Done" else Words.span(left)
+        big.textSize = lerp(from.textSize, bar?.textSize ?: from.textSize, f)
+        big.color = Retro.withAlpha(if (t.running) Retro.INK else Retro.withAlpha(Retro.INK, 0.6f), alpha)
+        val w = big.measureText(words)
+        val endX = (bar?.textRight ?: (from.textCx + w / 2f)) - w
+        val x = lerp(from.textCx - w / 2f, endX, f)
+        c.drawText(words, x, lerp(from.textBase, bar?.textBase ?: from.textBase, f), big)
+        // Its name and when it ends, coming in as it lands.
+        if (bar != null && e > 0.5f) {
+            val a = ((e - 0.5f) * 2f) * alpha
+            val cy = (bar.t + bar.b) / 2f
+            small.typeface = Fonts.bodyMedium; small.textSize = 14 * d; small.color = Retro.withAlpha(Retro.INK, a)
+            c.drawText(t.label.ifEmpty { Words.length((t.total / 1000).toInt()) }, bar.wordsX, cy - 2 * d, small)
+            small.typeface = Fonts.body; small.textSize = 12 * d; small.color = Retro.withAlpha(Retro.DIM, a)
+            val under = if (t.running) "Ends " + Words.clock(context, System.currentTimeMillis() + left) else "Paused"
+            c.drawText(under, bar.wordsX, cy + 15 * d, small)
+        }
     }
 }
 

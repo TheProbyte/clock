@@ -19,6 +19,7 @@ object DebugHooks {
         ChimeApp.prefs(a).autoCheckUpdates = false
         // Made-up weather, so no shot ever asks Open-Meteo.
         Weather.demo = demoWeather(); Weather.demoPlace = "Indianapolis"
+        Timers.onDial = 0L
         ChimeApp.prefs(a).songs = listOf("spotify:track:4uLU6hMCjMI75M1A2tKUQC" to "Saturday morning", "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M" to "Slow wake")
         if (shot == "first") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
         if (shot == "home_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
@@ -85,7 +86,9 @@ object DebugHooks {
             "stopwatch_held" -> { val h = home(a, 2); h.postDelayed({ h.roomAs<StopwatchRoom>()?.demoHold() }, 900) }
             "timer_held" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoHold() }, 900) }
             "city_held" -> { ChimeApp.prefs(a).cities = demoCities; val h = home(a, 4); h.postDelayed({ h.roomAs<WorldRoom>()?.demoHold() }, 900) }
-            "timers" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDial(25) }, 300) }
+            "timers" -> { Timers.onDial = 10L; home(a, 3) }
+            "timer_set" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDial(25) }, 300) }
+            "timer_lift" -> { Timers.onDial = 10L; val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoLift(0.5f) }, 1400) }
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }
             "cities" -> { home(a, 4); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }

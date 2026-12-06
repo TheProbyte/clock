@@ -348,7 +348,7 @@ class TouchLight {
     }
 }
 
-class Glass(private val radius: Float, private val density: Float, fill: Int? = null, private val depth: Depth = Depth.PANEL) : Drawable(), Lit {
+class Glass(var radius: Float, private val density: Float, fill: Int? = null, private val depth: Depth = Depth.PANEL) : Drawable(), Lit {
     override val touch = TouchLight()
     enum class Depth { WELL, PANEL, FLOAT }
 

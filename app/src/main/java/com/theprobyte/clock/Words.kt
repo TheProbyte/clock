@@ -99,20 +99,24 @@ object Words {
 /** Settings › Help › Gestures: what's done by holding, swiping or dragging, which nothing on the screen shows. Add new ones here. */
 object Help {
     val GESTURES = listOf(
-        "Hold an alarm" to "When it rings next and how it rings; skip the next one, turn it off, or hold Delete",
-        "Hold the next 24 hours" to "Sunrise, sunset, daylight and what rings; a new alarm, or skip the next",
+        "Hold an alarm" to "When it rings next and how it rings; skip the next one, turn it off, or delete it",
+        "Tap the next 24 hours" to "Sunrise, sunset, daylight and what rings; a new alarm, or skip the next",
         "Pull a page down" to "It stays lower, the top in reach. Push it up, or Back, to put it back",
         "Swipe home left or right" to "Alarms, weather, stopwatch, timers and the world clock, in that order. The next one follows your finger: let go past a third of the way, or flick",
         "Slide across the days" to "In an alarm, put a finger on a day and slide: every day passed turns the same way",
         "Turn the dial" to "The outer ring sets the hour, the inner one the minutes. Flick it to spin",
         "Tap Snooze in an alarm" to "Each tap the next length; hold it to see them all",
         "Slide Stop" to "On the ringing screen Stop is a slide, so a pocket can't stop an alarm",
+        "Tap a length under the timer dial" to "5, 10, 15 or 20 minutes, started on the dial",
         "Turn the timer dial" to "Once round is an hour. Flick it to spin, tap its middle to start, hold its middle to type a time. Across it, away from the knob, swipes to the next room",
-        "Tap a timer" to "Pauses it or goes on; a done one stops",
-        "Hold a timer" to "What it is and when it ends; rename it, reset it, or hold Delete",
+        "Tap the timer on the dial" to "Pauses it or goes on; a done one stops, and goes",
+        "Swipe the timer on the dial up" to "It goes up into a bar over the dial, and the dial is free for the next one. Starting another sends it up too",
+        "Tap a timer's bar" to "Pauses it or goes on. +1 at its end while it runs, a cross while it waits",
+        "Hold a timer" to "What it is and when it ends; rename, reset or delete it",
         "Tap the stopwatch" to "Starts it and pauses it. Lap and Reset fade in beside it",
         "Hold the stopwatch" to "Its laps: fastest, slowest and the average; copy the times",
-        "Hold the weather" to "Now: feels like, wind, damp, today's rain and light. Hold an hour or a day for its own",
-        "Hold a city" to "Its date, sunrise and sunset; move it up or down, or take it away",
+        "Swipe the weather up" to "A sun rises from the bottom; let go once it glows to ask again",
+        "Tap the weather" to "Now: feels like, wind, damp, today's rain and light. Tap an hour or a day for its own",
+        "Tap a city" to "Its date, sunrise and sunset; move it up or down, or take it away",
     )
 }

@@ -103,7 +103,7 @@ if [ -n "${SHOTS:-}" ]; then
   crashes
   exit 0
 fi
-for s in first home home_empty menu band_held weather weather_held weather_pull editor editor_new sounds spotify timers timer_held timers_empty timer_new stopwatch swipe_mid swipe_land stopwatch_held stopwatch_zero world city_held world_empty cities settings settings_ringing settings_time settings_sure settings_look settings_feel settings_updates settings_help settings_search; do
+for s in first home home_empty menu band_held weather weather_held weather_pull editor editor_new sounds spotify timers timer_set timer_lift timer_held timers_empty timer_new stopwatch swipe_mid swipe_land stopwatch_held stopwatch_zero world city_held world_empty cities settings settings_ringing settings_time settings_sure settings_look settings_feel settings_updates settings_help settings_search; do
   shot "$s"
 done
 ring_shot ring_alarm
