@@ -48,6 +48,8 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
 
     override fun create(v: View) = toggle()
 
+    override fun focus(): View? = face
+
     override fun gone() { face = null; laps = null; side = null; sideGlyph = null; sideWords = null }
 
     override fun build(into: LinearLayout) {

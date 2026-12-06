@@ -57,6 +57,8 @@ class TimersRoom(home: HomeScreen) : Room(home) {
         TimerSheet.open(host, home) { sec, label -> Timers.start(ctx, sec, label) }
     }
 
+    override fun focus(): View? = dial
+
     override fun gone() { rows = null; chips = null; dial = null; shown.clear(); faces.clear(); chipsFor = emptyList() }
 
     /** Screenshots: the dial turned to [m] minutes. */

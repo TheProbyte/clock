@@ -36,6 +36,8 @@ abstract class Room(val home: HomeScreen) {
     /** Every second while the room is showing (only rooms with something counting need it). */
     open fun second() {}
     open val ticks: Boolean get() = false
+    /** The room's main thing (the stopwatch's face, the timer dial): the sky behind centres on it. */
+    open fun focus(): View? = null
     /** Called when the room goes (its views are let go). */
     open fun gone() {}
 
@@ -67,6 +69,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private val rooms = PillRow(context)
     private var room: Room
     private var built = false
+    /** The moving sky behind it all, one per room. */
+    private val scene = Scene(context, this)
 
     private val listener: () -> Unit = { if (isAttachedToWindow) refresh() }
 
@@ -108,12 +112,16 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         }
         bar.addView(rooms, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (12 * d).toInt() })
         page.dock.addView(bar, Ui.lp())
+        addView(scene, LayoutParams(Ui.MATCH, Ui.MATCH))
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val start = ChimeApp.prefs(context).room.coerceIn(0, 4)
         room = make(start)
         rooms.choose(start, animate = false)
+        scene.start(start)
     }
+
+    fun focusView(): View? = room.focus()
 
     private fun make(i: Int): Room = when (i) {
         1 -> WeatherRoom(this)
@@ -141,6 +149,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         room.gone()
         ChimeApp.prefs(context).room = i
         room = make(i)
+        scene.to(i)
     }
 
     fun <T : Room> roomAs(): T? {
@@ -163,6 +172,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     }
 
     override fun onShown() {
+        scene.go()
         build(!built)
         built = true
     }
