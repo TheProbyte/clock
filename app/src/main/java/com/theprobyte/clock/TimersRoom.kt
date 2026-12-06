@@ -138,7 +138,7 @@ class TimersRoom(home: HomeScreen) : Room(home) {
             Hold.attach(chip) { _, _ -> chipMenu(chip, sec) }
             ch.addView(chip, LinearLayout.LayoutParams(Ui.WRAP, (38 * d).toInt()).apply { if (i > 0) leftMargin = (8 * d).toInt() })
         }
-        if (animate) Motion.enter((0 until ch.childCount).map { ch.getChildAt(it) }, step = 30L)
+        if (animate) Motion.enter((0 until ch.childCount).map { ch.getChildAt(it) }, step = 46L)
     }
 
     /** 4 lengths: the ones you used (newest first), filled up with usual ones; smallest first. */

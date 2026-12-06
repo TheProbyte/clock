@@ -167,7 +167,7 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
         if (entered) return
         entered = true
         val c = page.content
-        Motion.enter((1 until c.childCount).map { c.getChildAt(it) }, step = 36L)
+        Motion.enter((1 until c.childCount).map { c.getChildAt(it) }, step = 50L)
     }
 
     private var entered = false

@@ -196,7 +196,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         // The first time, the dock rises in under the thumb as the room's things come in above it.
         if (!built && Motion.on) {
             val dock = page.dock
-            val s = Motion.sheet(1f)
+            val s = Motion.gentle(1f)
             s.to(0f, 120L, System.nanoTime() / 1_000_000)
             dock.translationY = 46 * d
             dock.alpha = 0f
@@ -219,7 +219,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         room.opening = arriving
         room.build(body)
         room.opening = false
-        if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 28L)
+        if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 46L)
     }
 
     // ---------------------------------------------------------------- swiping between rooms

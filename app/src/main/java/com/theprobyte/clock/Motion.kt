@@ -30,6 +30,8 @@ object Motion {
     fun leave(v: Float = 0f) = Spring(v, 640f, 1f)
     /** Something landing back where it came from (the item page into its row): smooth, no bounce. */
     fun settle(v: Float = 0f) = Spring(v, 380f, 1f)
+    /** Things coming in as a page opens: slower and softer than a sheet, settling without a bounce. */
+    fun gentle(v: Float = 0f) = Spring(v, 150f, 0.94f)
     /** How long a hold takes to count as a hold (the ring around your thumb). */
     const val HOLD_MS = 300L
 
@@ -131,17 +133,17 @@ object Motion {
     }
 
     /** New content rises into place: each view comes up 18dp and fades in on the sheet spring, 34ms after the one before. */
-    fun enter(views: List<View>, step: Long = 34L, startDelay: Long = 0L) {
+    fun enter(views: List<View>, step: Long = 46L, startDelay: Long = 0L) {
         val now = System.nanoTime() / 1_000_000
         for ((i, v) in views.withIndex()) {
             val d = v.resources.displayMetrics.density
             v.alpha = 0f
-            v.translationY = 18 * d
-            val s = sheet(0f)
+            v.translationY = 24 * d
+            val s = gentle(0f)
             s.to(1f, startDelay + i * step, now)
             run(v, s, { k ->
-                v.alpha = (k * 1.4f).coerceIn(0f, 1f)
-                v.translationY = 18 * d * (1f - k)
+                v.alpha = (k * 1.25f).coerceIn(0f, 1f)
+                v.translationY = 24 * d * (1f - k)
             })
         }
     }
