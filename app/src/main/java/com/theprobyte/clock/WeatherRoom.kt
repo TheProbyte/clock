@@ -363,6 +363,7 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
             val a = barL + (barR - barL) * (day.low - lo) / (hi - lo).toFloat()
             val b = barL + (barR - barL) * (day.high - lo) / (hi - lo).toFloat()
             rf.set(a, mid - 2.5f * d, maxOf(b, a + 5 * d), mid + 2.5f * d)
+            bar.color = android.graphics.Color.WHITE
             bar.shader = android.graphics.LinearGradient(barL, 0f, barR, 0f, Retro.TEAL, Retro.MUSTARD, android.graphics.Shader.TileMode.CLAMP)
             c.drawRoundRect(rf, 3 * d, 3 * d, bar)
             bar.shader = null
