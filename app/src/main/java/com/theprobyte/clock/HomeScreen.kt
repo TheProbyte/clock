@@ -87,8 +87,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val bar = Ui.hbox(context)
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.addView(RoundButton(context, Glyphs.G.GEAR) { host.push(SettingsScreen(host)) }.apply { contentDescription = "Settings"; size = 56 })
-        val glyphs = listOf(Glyphs.G.BELL, Glyphs.G.TIMER, Glyphs.G.STOPWATCH, Glyphs.G.GLOBE)
-        val names = listOf("Alarms", "Timers", "Stopwatch", "World clock")
+        val glyphs = listOf(Glyphs.G.BELL, Glyphs.G.SUN, Glyphs.G.STOPWATCH, Glyphs.G.TIMER, Glyphs.G.GLOBE)
+        val names = listOf("Alarms", "Weather", "Stopwatch", "Timers", "World clock")
         rooms.background = Lens(d)
         val pad = (4 * d).toInt()
         rooms.setPadding(pad, pad, pad, pad)
@@ -110,19 +110,20 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         page.dock.addView(bar, Ui.lp())
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
-        val start = ChimeApp.prefs(context).room.coerceIn(0, 3)
+        val start = ChimeApp.prefs(context).room.coerceIn(0, 4)
         room = make(start)
         rooms.choose(start, animate = false)
     }
 
     private fun make(i: Int): Room = when (i) {
-        1 -> TimersRoom(this)
+        1 -> WeatherRoom(this)
         2 -> StopwatchRoom(this)
-        3 -> WorldRoom(this)
+        3 -> TimersRoom(this)
+        4 -> WorldRoom(this)
         else -> AlarmsRoom(this)
     }
 
-    /** Which room is showing (0 alarms, 1 timers, 2 stopwatch, 3 world clock). */
+    /** Which room is showing (0 alarms, 1 weather, 2 stopwatch, 3 timers, 4 world clock). */
     val current: Int get() = rooms.chosen
 
     /** Goes to room [i] at once (from outside: a notification, a shortcut); [animate]: its words come in. */
@@ -232,7 +233,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                 if (!startsSwipe(e)) return true
                 var dx = e.x - startX + drag
                 // No room that way: it gives a little, as an end does.
-                if ((current == 0 && dx > 0f) || (current == 3 && dx < 0f)) dx *= 0.28f
+                if ((current == 0 && dx > 0f) || (current == 4 && dx < 0f)) dx *= 0.28f
                 put(dx)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -244,7 +245,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                     val far = width * 0.22f
                     val fast = 700 * d
                     val to = when {
-                        (dx < -far || v < -fast) && v <= fast && current < 3 -> current + 1
+                        (dx < -far || v < -fast) && v <= fast && current < 4 -> current + 1
                         (dx > far || v > fast) && v >= -fast && current > 0 -> current - 1
                         else -> current
                     }

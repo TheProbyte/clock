@@ -54,6 +54,28 @@ class Prefs(ctx: Context) {
         get() = sp.getString("timerSoundName", null) ?: ""
         set(v) = sp.edit().putString("timerSoundName", v).apply()
 
+    /** The weather as Open-Meteo last gave it, when, and for where (`Weather`). */
+    var weatherJson: String?
+        get() = sp.getString("weatherJson", null)
+        set(v) = sp.edit().putString("weatherJson", v).apply()
+    var weatherAt: Long
+        get() = long("weatherAt", 0L)
+        set(v) = put("weatherAt", v)
+    var weatherPlace: String
+        get() = sp.getString("weatherPlace", null) ?: ""
+        set(v) = sp.edit().putString("weatherPlace", v).apply()
+
+    /** Spotify songs you've named, kept to pick again for any alarm or the timers: link and name. */
+    var songs: List<Pair<String, String>>
+        get() = try {
+            val a = org.json.JSONArray(sp.getString("songs", null) ?: "[]")
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("uri") to o.optString("name") } }
+        } catch (e: Exception) { emptyList() }
+        set(v) = sp.edit().putString("songs", org.json.JSONArray().apply { for ((u, n) in v) put(org.json.JSONObject().put("uri", u).put("name", n)) }.toString()).apply()
+
+    /** Keeps a named song (a link already kept gets the new name), newest first. */
+    fun keepSong(uri: String, name: String) { songs = (listOf(uri to name) + songs.filter { it.first != uri }).take(20) }
+
     /** Timer lengths you've used, newest first, in seconds (the presets). */
     var presets: List<Int>
         get() = (sp.getString("presets", null) ?: "300,600,1500").split(',').mapNotNull { it.toIntOrNull() }

@@ -27,9 +27,9 @@ object Intents {
     fun take(a: MainActivity, i: Intent) {
         val room = when (i.action) {
             SHOW_ALARMS_INSIDE, AlarmClock.ACTION_SHOW_ALARMS, NEW_ALARM_INSIDE -> 0
-            SHOW_TIMERS_INSIDE, AlarmClock.ACTION_SHOW_TIMERS, NEW_TIMER_INSIDE -> 1
+            SHOW_TIMERS_INSIDE, AlarmClock.ACTION_SHOW_TIMERS, NEW_TIMER_INSIDE -> 3
             SHOW_STOPWATCH_INSIDE -> 2
-            SHOW_WORLD_INSIDE -> 3
+            SHOW_WORLD_INSIDE -> 4
             else -> return
         }
         a.popTo { it is HomeScreen }

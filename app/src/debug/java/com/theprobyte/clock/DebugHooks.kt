@@ -17,11 +17,13 @@ object DebugHooks {
         // The CI emulator's software graphics stop dead on the eased many-step fade: a plain one for screenshots.
         Ease.simple = true
         ChimeApp.prefs(a).autoCheckUpdates = false
+        // Made-up weather, so no shot ever asks Open-Meteo.
+        Weather.demo = demoWeather(); Weather.demoPlace = "Indianapolis"
         if (shot == "first") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
         if (shot == "home_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 0); return }
-        if (shot == "timers_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 1); return }
+        if (shot == "timers_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 3); return }
         if (shot == "stopwatch_zero") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); home(a, 2); return }
-        if (shot == "world_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); ChimeApp.prefs(a).cities = emptyList(); home(a, 3); return }
+        if (shot == "world_empty") { Store.useDemo(emptyList(), emptyList(), Stopwatch()); ChimeApp.prefs(a).cities = emptyList(); home(a, 4); return }
         seed()
         go(a, shot)
     }
@@ -73,11 +75,12 @@ object DebugHooks {
                 Notify.timers(a)
                 Notify.stopwatch(a)
             }
-            "timers" -> home(a, 1)
+            "weather" -> home(a, 1)
+            "timers" -> home(a, 3)
             "stopwatch" -> home(a, 2)
-            "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 3) }
-            "cities" -> { home(a, 3); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }
-            "timer_new" -> { val h = home(a, 1); h.postDelayed({ TimerSheet.open(a, h) { _, _ -> } }, 500) }
+            "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }
+            "cities" -> { home(a, 4); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }
+            "timer_new" -> { val h = home(a, 3); h.postDelayed({ TimerSheet.open(a, h) { _, _ -> } }, 500) }
             "editor" -> { home(a, 0); a.push(EditorScreen(a, 1L), slide = false) }
             "spotify" -> {
                 home(a, 0)
@@ -100,6 +103,27 @@ object DebugHooks {
             }
         }
     }
+
+    /** A cold, clearing day: light snow now, sun later, a milder weekend. */
+    private fun demoWeather(): Weather.Forecast {
+        val now = System.currentTimeMillis()
+        val hour0 = now - now % 3600_000L
+        val z = java.time.ZoneId.systemDefault()
+        val hours = (0 until 48).map { k ->
+            val at = hour0 + k * 3600_000L
+            val h = java.time.Instant.ofEpochMilli(at).atZone(z).hour
+            val day = h in 8..16
+            val temp = (30 + 6 * kotlin.math.sin((h - 9) / 24.0 * 2 * Math.PI)).toInt()
+            val code = when { k < 3 -> 71; k < 6 -> 3; k < 12 -> 2; else -> if (day) 0 else 1 }
+            Weather.Hour(at, temp, code, if (k < 3) 70 - k * 15 else if (k < 6) 20 else 0, day)
+        }
+        val today = java.time.LocalDate.now(z)
+        val days = listOf(Triple(73, 35, 27), Triple(2, 38, 24), Triple(0, 44, 29), Triple(61, 47, 36), Triple(3, 41, 33), Triple(0, 39, 28)).mapIndexed { k, (code, hi, lo) ->
+            val start = today.plusDays(k.toLong()).atStartOfDay(z).toInstant().toEpochMilli()
+            Weather.Day(start, code, hi, lo, if (code == 73) 80 else if (code == 61) 60 else 5, start + 7 * 3600_000L + 51 * 60_000L, start + 17 * 3600_000L + 21 * 60_000L)
+        }
+        return Weather.Forecast(now - 4 * 60_000L, Weather.Now(31, 24, 71, java.time.Instant.ofEpochMilli(now).atZone(z).hour in 8..16, 10, 81), hours, days, true, true)
+    }
 }
 
 /** Rings a made-up alarm or timer for the ringing screen's screenshot (`--es what ring_alarm|ring_timer|stop`). */
@@ -114,4 +138,5 @@ class DebugRing : BroadcastReceiver() {
         }
         context.startForegroundService(i)
     }
+
 }

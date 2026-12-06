@@ -156,7 +156,7 @@ class CityScreen(host: MainActivity) : Screen(host) {
                 prefs.cities = prefs.cities + c.id
                 host.hideKeyboard()
                 host.pop()
-                host.home()?.let { h -> h.go(3, animate = false); h.refresh() }
+                host.home()?.let { h -> h.go(4, animate = false); h.refresh() }
                 host.note("${c.name} added")
             }
         }

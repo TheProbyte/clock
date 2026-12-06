@@ -1,0 +1,382 @@
+package com.theprobyte.clock
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * The weather room: now (big, with its sky drawn), what it'll be at your next alarm, the next 12 hours as a
+ * line of temperatures with rain chances under it, and the next days with their highs and lows as bars.
+ * Tap the now card to ask again. Where it's for is said at the bottom, with Use where you are until the
+ * phone's rough location is allowed (the city of its time zone till then).
+ */
+class WeatherRoom(home: HomeScreen) : Room(home) {
+    override val title = "Weather"
+
+    override fun aside(): String {
+        val f = Weather.forecast(ctx) ?: return if (Weather.fetching) "Asking…" else ""
+        val mins = ((System.currentTimeMillis() - f.got) / 60_000L).toInt()
+        val ago = when {
+            Weather.fetching -> "updating"
+            mins < 2 -> "just now"
+            mins < 60 -> "$mins min ago"
+            else -> "${mins / 60} h ago"
+        }
+        return Weather.placeName(ctx) + " · " + ago
+    }
+
+    private fun ask(force: Boolean) {
+        Weather.refresh(ctx, force) { if (home.isAttachedToWindow && home.roomAs<WeatherRoom>() === this) home.refresh() }
+    }
+
+    override fun create(v: View) { ask(true); home.refresh() }
+
+    override fun build(into: LinearLayout) {
+        ask(false)
+        val f = Weather.forecast(ctx)
+        if (f == null) {
+            if (Weather.fetching) {
+                into.addView(Ui.text(ctx, "Asking for the weather…", 15f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (40 * d).toInt(), bottom = (40 * d).toInt()))
+            } else {
+                val mark = EmptyMark(ctx).apply { glyph = Glyphs.G.SUN; asks = true; contentDescription = "Ask for the weather" }
+                mark.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
+                into.addView(mark, LinearLayout.LayoutParams((120 * d).toInt(), (104 * d).toInt()).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                into.addView(Ui.text(ctx, Weather.trouble ?: "No weather yet", 16f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (6 * d).toInt()))
+                into.addView(Ui.text(ctx, "Tap the sun to ask", 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (14 * d).toInt()))
+            }
+            place(into)
+            return
+        }
+        into.addView(nowCard(f), Ui.lp(bottom = (10 * d).toInt()))
+        alarmLine(f)?.let { into.addView(it, Ui.lp(bottom = (10 * d).toInt())) }
+        into.addView(HoursView(ctx, f), Ui.lp(bottom = (10 * d).toInt()))
+        into.addView(DaysView(ctx, f), Ui.lp(bottom = (8 * d).toInt()))
+        place(into)
+    }
+
+    private fun nowCard(f: Weather.Forecast): View {
+        val n = f.now
+        val sky = Weather.sky(n.code)
+        val tint = when (sky) {
+            Weather.Sky.CLEAR, Weather.Sky.PARTLY -> if (n.day) Retro.MUSTARD else Retro.TEAL
+            Weather.Sky.STORM -> Retro.BRICK
+            Weather.Sky.RAIN, Weather.Sky.DRIZZLE, Weather.Sky.SNOW -> Retro.TEAL
+            else -> Retro.INK
+        }
+        val c = Ui.hbox(ctx)
+        c.gravity = Gravity.CENTER_VERTICAL
+        c.background = Glass(26 * d, d, null, Glass.Depth.FLOAT).apply { glow = Retro.withAlpha(tint, 0.55f); glowX = 60 * d; glowY = 50 * d }
+        c.setPadding((14 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (14 * d).toInt())
+        c.addView(SkyArt(ctx, n.code, n.day), LinearLayout.LayoutParams((84 * d).toInt(), (84 * d).toInt()).apply { rightMargin = (10 * d).toInt() })
+        c.addView(Ui.text(ctx, "${n.temp}°", 60f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false })
+        val col = Ui.vbox(ctx)
+        col.gravity = Gravity.END
+        val today = f.days.firstOrNull()
+        col.addView(Ui.text(ctx, Weather.words(n.code, n.day), 16f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.END; maxLines = 2 })
+        col.addView(Ui.text(ctx, "Feels like ${n.feels}°", 13f, Fonts.body, Retro.DIM).apply { gravity = Gravity.END; fontFeatureSettings = "tnum" }, Ui.lp(top = (2 * d).toInt()))
+        if (today != null) col.addView(Ui.text(ctx, "High ${today.high}° · low ${today.low}°", 13f, Fonts.body, Retro.DIM).apply { gravity = Gravity.END; fontFeatureSettings = "tnum" })
+        col.addView(Ui.text(ctx, "Wind ${n.wind} ${if (f.mph) "mph" else "km/h"} · ${n.humidity}% damp", 12f, Fonts.body, Retro.FAINT).apply { gravity = Gravity.END; fontFeatureSettings = "tnum"; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        c.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (8 * d).toInt() })
+        c.contentDescription = "Now ${n.temp} degrees, ${Weather.words(n.code, n.day)}. Tap to ask again"
+        Ui.pressable(c, 0.97f)
+        c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
+        return c
+    }
+
+    /** "At your 6:30 AM alarm: 31°, light snow", when the next alarm is within the forecast. */
+    private fun alarmLine(f: Weather.Forecast): View? {
+        val now = System.currentTimeMillis()
+        val next = Next.soonest(Store.alarms(ctx), now, ZoneId.systemDefault()) ?: return null
+        val h = Weather.hourAt(f, next.second) ?: return null
+        val row = Ui.hbox(ctx)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding((6 * d).toInt(), 0, (6 * d).toInt(), 0)
+        row.addView(SkyArt(ctx, h.code, h.day), LinearLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt()).apply { rightMargin = (8 * d).toInt() })
+        val rain = if (h.rain >= 30) ", ${h.rain}% rain" else ""
+        row.addView(Ui.text(ctx, "At your ${Words.clock(ctx, next.second)} alarm: ${h.temp}°, ${Weather.words(h.code, h.day).lowercase()}$rain", 14f, Fonts.body, Retro.INK).apply {
+            fontFeatureSettings = "tnum"; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        return row
+    }
+
+    /** Where it's for, and the way to let it follow the phone. */
+    private fun place(into: LinearLayout) {
+        val row = Ui.hbox(ctx)
+        row.gravity = Gravity.CENTER_VERTICAL
+        val located = Weather.located(ctx)
+        row.addView(Ui.text(ctx, if (located) "For where the phone is, roughly" else "For ${Cities.here(ZoneId.systemDefault()).name}, from the phone's time zone", 12.5f, Fonts.body, Retro.DIM).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (6 * d).toInt() })
+        if (!located) row.addView(Ui.link(ctx, "Use where you are", Retro.MUSTARD) {
+            host.ask(Manifest.permission.ACCESS_COARSE_LOCATION) { ok -> if (ok) { ChimeApp.prefs(ctx).weatherAt = 0L; ask(true) }; home.refresh() }
+        })
+        into.addView(row, Ui.lp(bottom = (2 * d).toInt()))
+    }
+}
+
+/**
+ * A sky, drawn: a sun with rays (or a moon by night), clouds, rain as slanted strokes, snow as dots, a bolt
+ * for storms, lines for fog. The same drawing at every size (now's big one, the hours', the days').
+ */
+object WeatherArt {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val path = Path()
+    private val bite = Path()
+
+    fun draw(c: Canvas, code: Int, day: Boolean, cx: Float, cy: Float, s: Float) {
+        val sky = Weather.sky(code)
+        val u = s / 24f
+        val cloudy = sky != Weather.Sky.CLEAR
+        // The sun or moon: alone in the middle, or peeking from behind a cloud.
+        if (sky == Weather.Sky.CLEAR || sky == Weather.Sky.PARTLY) {
+            val (bx, by, br) = if (cloudy) Triple(cx + 3 * u, cy - 4 * u, 5f * u) else Triple(cx, cy, 6.5f * u)
+            if (day) {
+                p.style = Paint.Style.FILL
+                p.color = Retro.withAlpha(Retro.MUSTARD, 0.22f)
+                c.drawCircle(bx, by, br * 1.7f, p)
+                p.color = Retro.MUSTARD
+                c.drawCircle(bx, by, br, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 1.6f * u
+                for (k in 0 until 8) {
+                    val a = Math.PI / 4 * k
+                    val ca = kotlin.math.cos(a).toFloat(); val sa = kotlin.math.sin(a).toFloat()
+                    c.drawLine(bx + ca * br * 1.45f, by + sa * br * 1.45f, bx + ca * br * 1.85f, by + sa * br * 1.85f, p)
+                }
+            } else {
+                p.style = Paint.Style.FILL
+                p.color = Retro.withAlpha(Retro.INK, 0.9f)
+                path.reset(); bite.reset()
+                path.addCircle(bx, by, br, Path.Direction.CW)
+                bite.addCircle(bx + br * 0.55f, by - br * 0.4f, br * 0.85f, Path.Direction.CW)
+                path.op(bite, Path.Op.DIFFERENCE)
+                c.drawPath(path, p)
+            }
+        }
+        if (cloudy && sky != Weather.Sky.FOG) {
+            val oy = if (sky == Weather.Sky.PARTLY) 3 * u else if (sky == Weather.Sky.CLOUD) 0f else -3 * u
+            path.reset()
+            path.addCircle(cx - 4 * u, cy + oy + 1 * u, 4.2f * u, Path.Direction.CW)
+            path.addCircle(cx + 1.5f * u, cy + oy - 1.5f * u, 5.6f * u, Path.Direction.CW)
+            path.addCircle(cx + 6.5f * u, cy + oy + 1.5f * u, 3.6f * u, Path.Direction.CW)
+            path.addRoundRect(cx - 8.2f * u, cy + oy + 1 * u, cx + 10.1f * u, cy + oy + 5.2f * u, 2.1f * u, 2.1f * u, Path.Direction.CW)
+            p.style = Paint.Style.FILL
+            p.color = if (sky == Weather.Sky.STORM) Retro.blend(Retro.INK, Retro.BG, 0.45f) else Retro.blend(Retro.INK, Retro.BG, 0.12f)
+            c.drawPath(path, p)
+            val below = cy + oy + 7.5f * u
+            p.strokeWidth = 1.5f * u
+            when (sky) {
+                Weather.Sky.RAIN, Weather.Sky.DRIZZLE -> {
+                    p.style = Paint.Style.STROKE
+                    p.color = Retro.TEAL
+                    val n = if (sky == Weather.Sky.RAIN) 3 else 2
+                    for (k in 0 until n) { val x = cx - 3.5f * u + k * (if (n == 3) 4.5f else 6f) * u; c.drawLine(x + 1 * u, below, x - 0.6f * u, below + 4 * u, p) }
+                }
+                Weather.Sky.SNOW -> {
+                    p.style = Paint.Style.FILL
+                    p.color = Retro.INK
+                    for (k in 0 until 3) c.drawCircle(cx - 4 * u + k * 4.5f * u, below + 1.5f * u + (k % 2) * 2 * u, 1.1f * u, p)
+                }
+                Weather.Sky.STORM -> {
+                    p.style = Paint.Style.FILL
+                    p.color = Retro.MUSTARD
+                    path.reset()
+                    path.moveTo(cx + 1 * u, below - 1 * u); path.lineTo(cx - 2.5f * u, below + 3.5f * u); path.lineTo(cx, below + 3.5f * u)
+                    path.lineTo(cx - 1.5f * u, below + 7 * u); path.lineTo(cx + 3 * u, below + 2 * u); path.lineTo(cx + 0.5f * u, below + 2 * u); path.close()
+                    c.drawPath(path, p)
+                }
+                else -> {}
+            }
+        }
+        if (sky == Weather.Sky.FOG) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 1.8f * u
+            p.color = Retro.withAlpha(Retro.INK, 0.75f)
+            for (k in 0 until 3) { val y = cy - 4 * u + k * 4 * u; c.drawLine(cx - 8 * u + (k % 2) * 2 * u, y, cx + 8 * u - (k % 2) * 2 * u, y, p) }
+        }
+    }
+}
+
+/** One sky, drawn to fit. */
+@SuppressLint("ViewConstructor")
+class SkyArt(ctx: Context, private val code: Int, private val day: Boolean) : View(ctx) {
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    override fun onDraw(c: Canvas) = WeatherArt.draw(c, code, day, width / 2f, height / 2f, minOf(width, height).toFloat())
+}
+
+/**
+ * The next 12 hours in a glass panel: each hour's sky along the top, the temperature as a soft line with
+ * every other hour's number on it, rain chances as teal bars along the bottom, the hours under them.
+ */
+@SuppressLint("ViewConstructor")
+class HoursView(ctx: Context, f: Weather.Forecast) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val hours = f.hours.filter { it.at >= System.currentTimeMillis() - 30 * 60_000L }.take(12)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
+    private val path = Path()
+    private val area = Path()
+    private val rf = RectF()
+
+    init {
+        background = Glass(22 * d, d)
+        contentDescription = "Next hours: " + hours.take(6).joinToString(", ") { "${Words.clock(context, it.at)} ${it.temp} degrees" }
+    }
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (148 * d).toInt())
+
+    override fun onDraw(c: Canvas) {
+        if (hours.size < 2) return
+        val l = 14 * d
+        val r = width - 14 * d
+        val step = (r - l) / hours.size
+        val top = 50 * d
+        val bottom = 92 * d
+        val lo = hours.minOf { it.temp }
+        val hi = hours.maxOf { it.temp }
+        fun y(t: Int) = if (hi == lo) (top + bottom) / 2 else bottom - (bottom - top) * (t - lo) / (hi - lo).toFloat()
+        fun x(i: Int) = l + step * i + step / 2
+        // Skies.
+        for ((i, h) in hours.withIndex()) if (i % 2 == 0) WeatherArt.draw(c, h.code, h.day, x(i), 22 * d, 22 * d)
+        // The line, with a soft light under it.
+        path.reset(); area.reset()
+        for ((i, h) in hours.withIndex()) {
+            val px = x(i); val py = y(h.temp)
+            if (i == 0) { path.moveTo(px, py); area.moveTo(px, bottom + 6 * d); area.lineTo(px, py) }
+            else {
+                val qx = x(i - 1); val qy = y(hours[i - 1].temp)
+                path.cubicTo((qx + px) / 2, qy, (qx + px) / 2, py, px, py)
+                area.cubicTo((qx + px) / 2, qy, (qx + px) / 2, py, px, py)
+            }
+        }
+        area.lineTo(x(hours.size - 1), bottom + 6 * d); area.close()
+        fill.shader = android.graphics.LinearGradient(0f, top, 0f, bottom + 6 * d, Retro.withAlpha(Retro.MUSTARD, 0.18f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawPath(area, fill)
+        fill.shader = null
+        line.strokeWidth = 2.2f * d
+        line.color = Retro.withAlpha(Retro.MUSTARD, 0.9f)
+        c.drawPath(path, line)
+        words.typeface = Fonts.bodyMedium
+        words.textSize = 12 * d
+        for ((i, h) in hours.withIndex()) {
+            val px = x(i); val py = y(h.temp)
+            fill.color = if (i == 0) Retro.INK else Retro.MUSTARD
+            c.drawCircle(px, py, (if (i == 0) 4f else 2.4f) * d, fill)
+            if (i % 2 == 0) { words.color = Retro.INK; c.drawText("${h.temp}°", px, py - 9 * d, words) }
+            // Rain chance.
+            if (h.rain >= 10) {
+                val bh = 14 * d * h.rain / 100f
+                fill.color = Retro.withAlpha(Retro.TEAL, 0.75f)
+                rf.set(px - 3 * d, bottom + 24 * d - bh, px + 3 * d, bottom + 24 * d)
+                c.drawRoundRect(rf, 3 * d, 3 * d, fill)
+            }
+        }
+        words.typeface = Fonts.body
+        words.textSize = 10.5f * d
+        words.color = Retro.DIM
+        val h24 = Words.h24(context)
+        for ((i, h) in hours.withIndex()) if (i % 3 == 0) {
+            val t = Instant.ofEpochMilli(h.at).atZone(ZoneId.systemDefault())
+            val label = if (i == 0) "Now" else if (h24) "${t.hour}:00" else Words.hm(t.hour, 0, false).replace(":00", "")
+            c.drawText(label, x(i), height - 10 * d, words)
+        }
+    }
+}
+
+/**
+ * The next days in a glass panel, a row each: the day, its sky, the chance of rain when it's likely, and
+ * its low to high as a bar on the week's scale (cool to warm), today's with a dot for now.
+ */
+@SuppressLint("ViewConstructor")
+class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val days = f.days.take(5)
+    private val rowH = 40 * d
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
+
+    init {
+        background = Glass(22 * d, d)
+        contentDescription = days.joinToString(". ") { "${name(it)}, ${Weather.words(it.code)}, ${it.low} to ${it.high} degrees" }
+    }
+
+    private fun name(day: Weather.Day): String {
+        val z = ZoneId.systemDefault()
+        val date = Instant.ofEpochMilli(day.at + 12 * 3600_000L).atZone(z).toLocalDate()
+        val today = java.time.LocalDate.now(z)
+        return when (date) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            else -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+        }
+    }
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (days.size * rowH + 12 * d).toInt())
+
+    override fun onDraw(c: Canvas) {
+        if (days.isEmpty()) return
+        val lo = days.minOf { it.low }
+        val hi = days.maxOf { it.high }.coerceAtLeast(lo + 1)
+        val padX = 16 * d
+        val barL = width * 0.52f
+        val barR = width - padX - 30 * d
+        for ((i, day) in days.withIndex()) {
+            val mid = 6 * d + i * rowH + rowH / 2
+            words.textAlign = Paint.Align.LEFT
+            words.typeface = Fonts.bodyMedium
+            words.textSize = 14 * d
+            words.color = Retro.INK
+            c.drawText(name(day), padX, mid + 5 * d, words)
+            WeatherArt.draw(c, day.code, true, width * 0.34f, mid, 24 * d)
+            if (day.rain >= 30) {
+                words.typeface = Fonts.body
+                words.textSize = 11 * d
+                words.color = Retro.TEAL
+                words.textAlign = Paint.Align.LEFT
+                c.drawText("${day.rain}%", width * 0.34f + 14 * d, mid + 4 * d, words)
+            }
+            // Low to high on the week's scale.
+            words.typeface = Fonts.body
+            words.textSize = 13 * d
+            words.color = Retro.DIM
+            words.textAlign = Paint.Align.RIGHT
+            c.drawText("${day.low}°", barL - 8 * d, mid + 5 * d, words)
+            words.textAlign = Paint.Align.LEFT
+            words.color = Retro.INK
+            c.drawText("${day.high}°", barR + 8 * d, mid + 5 * d, words)
+            rf.set(barL, mid - 2.5f * d, barR, mid + 2.5f * d)
+            bar.shader = null
+            bar.color = Retro.withAlpha(Retro.INK, 0.07f)
+            c.drawRoundRect(rf, 3 * d, 3 * d, bar)
+            val a = barL + (barR - barL) * (day.low - lo) / (hi - lo).toFloat()
+            val b = barL + (barR - barL) * (day.high - lo) / (hi - lo).toFloat()
+            rf.set(a, mid - 2.5f * d, maxOf(b, a + 5 * d), mid + 2.5f * d)
+            bar.shader = android.graphics.LinearGradient(barL, 0f, barR, 0f, Retro.TEAL, Retro.MUSTARD, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(rf, 3 * d, 3 * d, bar)
+            bar.shader = null
+            if (i == 0) {
+                val nx = barL + (barR - barL) * ((f.now.temp - lo) / (hi - lo).toFloat()).coerceIn(0f, 1f)
+                bar.color = Retro.BG
+                c.drawCircle(nx, mid, 5 * d, bar)
+                bar.color = Retro.INK
+                c.drawCircle(nx, mid, 3.5f * d, bar)
+            }
+            if (i > 0) {
+                bar.color = Retro.withAlpha(Retro.INK, 0.05f)
+                c.drawRect(padX, mid - rowH / 2, width - padX, mid - rowH / 2 + 1 * d, bar)
+            }
+        }
+    }
+}
