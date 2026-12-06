@@ -153,6 +153,9 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         aside.text = room.aside()
         body.removeAllViews()
         room.build(body)
+        // The big button can change with what's in the room (the stopwatch's start and pause).
+        if (plus.glyph != room.plusGlyph) { plus.glyph = room.plusGlyph; plus.invalidate() }
+        plus.contentDescription = room.plusSaid
         if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 28L)
     }
 
@@ -248,7 +251,8 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
             val line = Ui.hbox(ctx)
             line.gravity = Gravity.TOP
             for ((k, a) in pair.withIndex()) {
-                line.addView(card(a, now), LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { if (k == 0) rightMargin = (10 * d).toInt() })
+                // Two in a row share a height; one alone keeps its own (stretched to nothing it would vanish).
+                line.addView(card(a, now), LinearLayout.LayoutParams(0, if (pair.size == 2) Ui.MATCH else Ui.WRAP, 1f).apply { if (k == 0) rightMargin = (10 * d).toInt() })
             }
             if (pair.size == 1) line.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
             into.addView(line, Ui.lp(bottom = (10 * d).toInt()))
@@ -501,29 +505,4 @@ class Band(ctx: Context) : View(ctx) {
             }
         }
     }
-}
-
-/** Placeholders until each room is built (they come one step at a time). */
-class TimersRoom(home: HomeScreen) : Room(home) {
-    override val title = "Timers"
-    override fun build(into: LinearLayout) {
-        into.addView(Ui.text(ctx, "Timers are on their way", 15f, Fonts.body, Retro.DIM), Ui.lp(bottom = (12 * d).toInt()))
-    }
-    override fun plus(v: View) {}
-}
-
-class StopwatchRoom(home: HomeScreen) : Room(home) {
-    override val title = "Stopwatch"
-    override fun build(into: LinearLayout) {
-        into.addView(Ui.text(ctx, "The stopwatch is on its way", 15f, Fonts.body, Retro.DIM), Ui.lp(bottom = (12 * d).toInt()))
-    }
-    override fun plus(v: View) {}
-}
-
-class WorldRoom(home: HomeScreen) : Room(home) {
-    override val title = "World clock"
-    override fun build(into: LinearLayout) {
-        into.addView(Ui.text(ctx, "The world clock is on its way", 15f, Fonts.body, Retro.DIM), Ui.lp(bottom = (12 * d).toInt()))
-    }
-    override fun plus(v: View) {}
 }
