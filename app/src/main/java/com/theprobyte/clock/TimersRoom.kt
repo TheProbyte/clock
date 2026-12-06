@@ -925,8 +925,8 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             val long = i % 5 == 0
             val unlit = Retro.withAlpha(Retro.INK, (if (long) 0.34f else 0.14f))
-            // A timer's ticks are lit for the time it has left, going out as it goes.
-            val lit = m1 > 0f && i < sk * 60f
+            // A timer's ticks are lit for the time it has left, going out as it goes (round the same way as its bar's ring).
+            val lit = m1 > 0f && sk > 0f && (i == 0 || i > (1f - sk) * 60f)
             tick.color = if (lit) Retro.blend(unlit, Retro.withAlpha(tone, (if (long) 0.95f else 0.7f) * runK), m1) else unlit
             if (rv < 1f) tick.color = Retro.withAlpha(tick.color, ((rv * 66f - i) / 6f).coerceIn(0f, 1f))
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
@@ -972,8 +972,8 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         if (t != null && m1 > 0.01f) {
             ring.strokeWidth = 6 * d
             ring.color = Retro.withAlpha(tone, 0.85f * m1 * runK)
-            if (sk > 0.001f) c.drawArc(rf, -90f, 360f * sk, false, ring)
-            val ea = Math.toRadians(360.0 * sk - 90.0)
+            if (sk > 0.001f) c.drawArc(rf, -90f, -360f * sk, false, ring)
+            val ea = Math.toRadians(-360.0 * sk - 90.0)
             val ex = cx + cos(ea).toFloat() * tr
             val ey = cy + sin(ea).toFloat() * tr
             glow.color = Retro.withAlpha(tone, 0.16f * m1)
@@ -1112,8 +1112,8 @@ class TimerGhost(ctx: Context, private val id: Long, private val from: TimerDial
         c.drawCircle(rx, ry, rr, ring)
         ring.color = Retro.withAlpha(if (t.ringing) Retro.BRICK else Retro.MUSTARD, alpha * (if (t.running) 1f else 0.6f))
         rf.set(rx - rr, ry - rr, rx + rr, ry + rr)
-        // The dial's ring drains clockwise from the top, the bar's back the other way: it turns over as it goes.
-        c.drawArc(rf, -90f, lerp(360f, -360f, e) * share, false, ring)
+        // The ring drains the same way round on the dial and the bar.
+        c.drawArc(rf, -90f, -360f * share, false, ring)
         // The time: from the dial's middle to the bar's right.
         val words = if (t.ringing) "Done" else Words.span(left)
         big.textSize = lerp(from.textSize, bar?.textSize ?: from.textSize, f)
