@@ -17,15 +17,15 @@ import java.time.ZoneId
 /**
  * The weather room: now (big, with its sky drawn), what it'll be at your next alarm, the next 12 hours as a
  * line of temperatures with rain chances under it, and the next days with their highs and lows as bars.
- * Tap the now card to ask again. Where it's for is said at the bottom, with Use where you are until the
- * phone's rough location is allowed (the city of its time zone till then).
+ * Swipe the room up to ask again (`HomeScreen`'s pull, `PullSun`); tap anything for more about it. Where
+ * it's for is the quiet word at the top; Use where you are is in now's menu.
  */
 class WeatherRoom(home: HomeScreen) : Room(home) {
     override val title = "Weather"
 
     override fun aside(): String {
         val f = Weather.forecast(ctx) ?: return if (Weather.fetching) "Asking…" else ""
-        return Weather.placeName(ctx) + " · " + if (Weather.fetching) "updating" else ago(f.got)
+        return Weather.placeName(ctx)
     }
 
     private fun ago(got: Long): String {
@@ -43,6 +43,17 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
 
     override fun create(v: View) { ask(true); home.refresh() }
 
+    override val pulls get() = Weather.forecast(ctx) != null
+
+    override fun pull(done: (Boolean) -> Unit): Boolean {
+        if (Weather.fetching) return false
+        // Screenshots: the demo never asks; it only takes a moment, as asking would.
+        if (Weather.demo != null) { home.postDelayed({ done(true) }, 1400L); return true }
+        ChimeApp.prefs(ctx).weatherAt = 0L
+        Weather.refresh(ctx, true) { done(Weather.trouble == null) }
+        return Weather.fetching
+    }
+
     override fun build(into: LinearLayout) {
         ask(false)
         val f = Weather.forecast(ctx)
@@ -56,19 +67,17 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
                 into.addView(Ui.text(ctx, Weather.trouble ?: "No weather yet", 16f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (6 * d).toInt()))
                 into.addView(Ui.text(ctx, "Tap the sun to ask", 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (14 * d).toInt()))
             }
-            place(into)
             return
         }
         into.addView(nowCard(f), Ui.lp(bottom = (10 * d).toInt()))
         alarmLine(f)?.let { into.addView(it, Ui.lp(bottom = (10 * d).toInt())) }
         val hv = HoursView(ctx, f)
         into.addView(hv, Ui.lp(bottom = (10 * d).toInt()))
-        Hold.attach(hv) { rx, _ -> hv.hourAt(rx)?.let { hourMenu(hv, f, it) } }
+        Hold.attach(hv, tap = true) { rx, _ -> hv.hourAt(rx)?.let { hourMenu(hv, f, it) } }
         val dv = DaysView(ctx, f)
-        Hold.attach(dv) { _, ry -> dv.dayAt(ry)?.let { dayMenu(dv, f, it) } }
+        Hold.attach(dv, tap = true) { _, ry -> dv.dayAt(ry)?.let { dayMenu(dv, f, it) } }
         into.addView(dv, Ui.lp(bottom = (8 * d).toInt()))
         if (opening) { hv.reveal(); dv.reveal() }
-        place(into)
     }
 
     private fun nowCard(f: Weather.Forecast): View {
@@ -97,10 +106,9 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         if (today != null) col.addView(Ui.text(ctx, "High ${today.high}° · low ${today.low}°", 13f, Fonts.body, Retro.DIM).apply { gravity = Gravity.END; fontFeatureSettings = "tnum" })
         col.addView(Ui.text(ctx, "Wind ${n.wind} ${if (f.mph) "mph" else "km/h"} · ${n.humidity}% damp", 12f, Fonts.body, Retro.FAINT).apply { gravity = Gravity.END; fontFeatureSettings = "tnum"; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
         c.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (8 * d).toInt() })
-        c.contentDescription = "Now ${n.temp} degrees, ${Weather.words(n.code, n.day)}. Tap to ask again"
+        c.contentDescription = "Now ${n.temp} degrees, ${Weather.words(n.code, n.day)}. Tap for more, or swipe up to ask again"
         Ui.pressable(c, 0.97f)
-        c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
-        Hold.attach(c) { _, _ -> nowMenu(c, f) }
+        Hold.attach(c, tap = true) { _, _ -> nowMenu(c, f) }
         nowCardView = c
         return c
     }
@@ -180,18 +188,6 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
     }
 
     /** Where it's for, and the way to let it follow the phone. */
-    private fun place(into: LinearLayout) {
-        val row = Ui.hbox(ctx)
-        row.gravity = Gravity.CENTER_VERTICAL
-        val located = Weather.located(ctx)
-        row.addView(Ui.text(ctx, if (located) "For where the phone is, roughly" else "For ${Cities.here(ZoneId.systemDefault()).name}, from the phone's time zone", 12.5f, Fonts.body, Retro.DIM).apply {
-            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = (6 * d).toInt() })
-        if (!located) row.addView(Ui.link(ctx, "Use where you are", Retro.MUSTARD) {
-            host.ask(Manifest.permission.ACCESS_COARSE_LOCATION) { ok -> if (ok) { ChimeApp.prefs(ctx).weatherAt = 0L; ask(true) }; home.refresh() }
-        })
-        into.addView(row, Ui.lp(bottom = (2 * d).toInt()))
-    }
 }
 
 /**
@@ -509,5 +505,132 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
                 c.drawRect(padX, mid - rowH / 2, width - padX, mid - rowH / 2 + 1 * d, bar)
             }
         }
+    }
+}
+
+/**
+ * The sun under the weather as it's pulled up (`HomeScreen`'s lift): it rises from behind the dock with
+ * the page, its 12 rays lighting one after another and the whole of it turning with the pull; past the line
+ * it glows. Let go there, it turns on its own while a small cloud drifts across it ([spin]); when the answer
+ * comes its rays burst outward and fade as a ring of light spreads, and it sinks back behind the dock
+ * ([finish]). Drawn only while something on it moves.
+ */
+class PullSun(ctx: Context) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clock = Motion.Clock()
+    /** How far the page is lifted (px), and where the dock's top is: the sun sits in the gap between. */
+    var lift = 0f
+        set(v) { field = v; invalidate() }
+    var dockTop = 0f
+    /** Asking: it turns by itself, and [shown] holds it up while the page sinks. */
+    var busy = false
+        private set
+    private val turn = Motion.gentle(0f)
+    private var spinFrom = 0L
+    private val cloud = Motion.gentle(0f)
+    /** The burst at the end: 0 → 1. */
+    private val burst = Motion.gentle(0f)
+    private var bursting = false
+    private var good = true
+    /** How up it is while asking (1) and sinking after (to 0); otherwise it follows [lift]. */
+    private val held = Motion.gentle(0f)
+
+    init { isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun spin() {
+        busy = true; bursting = false
+        spinFrom = clock.nowMs
+        held.snap(1f)
+        cloud.snap(0f); cloud.to(1f)
+        clock.rest()
+        invalidate()
+    }
+
+    fun finish(ok: Boolean) {
+        if (!busy) return
+        good = ok
+        bursting = true
+        burst.snap(0f); burst.to(1f)
+        cloud.to(0f)
+        held.to(0f, 260L, clock.nowMs)
+        if (!Motion.on) stop()
+        invalidate()
+    }
+
+    fun stop() {
+        busy = false; bursting = false
+        held.snap(0f); burst.snap(0f); cloud.snap(0f)
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val dt = clock.dt(); val now = clock.nowMs
+        var moving = false
+        if (busy) moving = held.step(dt, now) or cloud.step(dt, now) or burst.step(dt, now) or true
+        if (bursting && burst.value >= 0.995f && held.value <= 0.005f) { busy = false; bursting = false; moving = false }
+        val line = LINE * d
+        // How up it is: with the page while pulled; while asking, held where the page rests, then sinking.
+        val up = if (busy) (HOLD / LINE) * held.value.coerceIn(0f, 1.2f) else (lift / line)
+        if (up <= 0.001f && !busy) { clock.rest(); return }
+        val k = (lift / line).coerceIn(0f, 1f)
+        val cx = width / 2f
+        val cy = dockTop + 26 * d - up * line * 0.86f
+        val r = (8f + 3f * if (busy) 1f else k) * d
+        val spinDeg = if (busy) (now - spinFrom) * 0.22f else lift / d * 1.6f
+        val lit = if (busy) 12 else (k * 12f).toInt()
+        val b = if (bursting) burst.value.coerceIn(0f, 1f) else 0f
+        val armed = busy || k >= 1f
+        val sun = if (good || !bursting) Retro.MUSTARD else Retro.DIM
+
+        // The glow round it: soft while pulled, brighter once it'll ask, a ring spreading as it bursts.
+        if (armed) {
+            glow.shader = null
+            glow.color = Retro.withAlpha(sun, 0.16f * (1f - b))
+            c.drawCircle(cx, cy, r * 3.2f, glow)
+        }
+        if (b > 0f && good) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2f * d * (1f - b)
+            p.color = Retro.withAlpha(sun, 0.6f * (1f - b))
+            c.drawCircle(cx, cy, r * (1.6f + 4.5f * b), p)
+            p.style = Paint.Style.FILL
+        }
+        // The rays: each lit in turn as it's pulled; asking, they breathe in a wave round it; bursting, they fly out.
+        p.strokeWidth = 2.4f * d
+        for (i in 0 until 12) {
+            val a = Math.toRadians((i * 30f + spinDeg).toDouble())
+            val on = if (i < lit) 1f else if (i == lit && !busy) (k * 12f - lit).coerceIn(0f, 1f) else 0f
+            if (on <= 0f) continue
+            val wave = if (busy && !bursting) 0.75f + 0.25f * kotlin.math.sin((now - spinFrom) / 140f - i * 0.52f) else 1f
+            val r1 = r + (4f + 10f * b) * d + 18 * d * b
+            val r2 = r1 + 7 * d * on * wave * (1f - 0.4f * b)
+            p.color = Retro.withAlpha(sun, (if (armed) 0.95f else 0.6f) * on * (1f - b))
+            val ca = kotlin.math.cos(a).toFloat(); val sa = kotlin.math.sin(a).toFloat()
+            c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r2, cy + sa * r2, p)
+        }
+        // The sun.
+        p.color = Retro.withAlpha(sun, (0.55f + 0.45f * if (armed) 1f else k) * (1f - 0.6f * b))
+        c.drawCircle(cx, cy, r * (1f - 0.35f * b), p)
+        // A small cloud drifting across it while it asks, gone again when the answer comes.
+        val cl = cloud.value.coerceIn(0f, 1f)
+        if (busy && cl > 0.01f) {
+            val drift = ((now - spinFrom) / 1000f) * 6 * d
+            val x = cx - 34 * d + 26 * d * cl + drift - 30 * d * b
+            val y = cy + 7 * d
+            p.color = Retro.withAlpha(Retro.blend(Retro.INK, Retro.BG, 0.25f), 0.9f * cl * (1f - b))
+            c.drawCircle(x, y, 7 * d, p)
+            c.drawCircle(x + 9 * d, y - 4 * d, 9 * d, p)
+            c.drawCircle(x + 19 * d, y, 7 * d, p)
+            c.drawRect(x, y, x + 19 * d, y + 7 * d, p)
+        }
+        if (moving && isShown) postInvalidateOnAnimation() else clock.rest()
+    }
+
+    companion object {
+        /** Where a pull asks again, and where the page rests while it asks (dp). */
+        const val LINE = 96f
+        const val HOLD = 72f
     }
 }

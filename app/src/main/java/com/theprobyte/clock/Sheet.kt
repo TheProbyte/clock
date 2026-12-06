@@ -864,7 +864,8 @@ interface Held {
  */
 object Hold {
     @SuppressLint("ClickableViewAccessibility")
-    fun attach(v: View, open: (Float, Float) -> Held?) {
+    /** [tap]: a tap opens it too (things whose details are all there is to them: the day, the weather, a city). */
+    fun attach(v: View, tap: Boolean = false, open: (Float, Float) -> Held?) {
         val slop = ViewConfiguration.get(v.context).scaledTouchSlop
         var held: Held? = null
         var fired = false
@@ -901,7 +902,9 @@ object Hold {
                     if (h != null) h.track(e.rawX, e.rawY, true)
                     else if (!fired) {
                         Motion.squeeze(v, 1f)
-                        if (kotlin.math.hypot(e.rawX - downX, e.rawY - downY) <= slop) v.performClick()
+                        if (kotlin.math.hypot(e.rawX - downX, e.rawY - downY) <= slop) {
+                            if (tap) { Buzz.buzz(v, Buzz.Kind.TICK); open(e.rawX, e.rawY) } else v.performClick()
+                        }
                     }
                     held = null
                 }

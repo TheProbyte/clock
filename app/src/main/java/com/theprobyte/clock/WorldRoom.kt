@@ -70,7 +70,7 @@ class WorldRoom(home: HomeScreen) : Room(home) {
         box.contentDescription = "${c.name}, ${Words.hm(t.hour, t.minute, h24)}, ${Cities.apart(now, there, here)}$day, " +
             when (light) { Cities.Light.DAY -> "day"; Cities.Light.DUSK -> "dusk"; Cities.Light.NIGHT -> "night" }
         box.isClickable = true
-        Hold.attach(box) { _, _ -> menu(box, c, index, count) }
+        Hold.attach(box, tap = true) { _, _ -> menu(box, c, index, count) }
         if (index == 0) firstCard = { menu(box, c, index, count) }
         return box
     }

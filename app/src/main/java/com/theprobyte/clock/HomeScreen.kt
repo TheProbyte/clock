@@ -42,6 +42,9 @@ abstract class Room(val home: HomeScreen) {
     var opening = false
     /** Called when the room goes (its views are let go). */
     open fun gone() {}
+    /** Pulled up past the bottom and let go: asks again, then [done] (true if it worked). False: it can't. */
+    open fun pull(done: (Boolean) -> Unit): Boolean = false
+    open val pulls: Boolean get() = false
 
     /** An empty room: its mark, lit, is the button that makes the first one. */
     fun ask(into: LinearLayout, glyph: Glyphs.G, title: String, sub: String) {
@@ -81,6 +84,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var shown = 0
     val current: Int get() = shown
     private val peekFrame = PeekFrame(context)
+    /** Under the page: the sun that rises from behind the dock as the weather is pulled up. */
+    private val pullSun = PullSun(context)
     private var peek: Room? = null
     private var peekAt = -1
     private var peekCol: LinearLayout? = null
@@ -130,6 +135,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         page.dock.addView(bar, Ui.lp())
         addView(scene, LayoutParams(Ui.MATCH, Ui.MATCH))
         addView(peekFrame, LayoutParams(Ui.MATCH, Ui.MATCH))
+        addView(pullSun, LayoutParams(Ui.MATCH, Ui.MATCH))
         addView(page, LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val start = ChimeApp.prefs(context).room.coerceIn(0, 4)
@@ -156,6 +162,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (i == shown && built) return
         slideRun?.cancel()
         landing = -1
+        unlift()
         dropPeek()
         page.content.translationX = 0f
         page.content.alpha = 1f
@@ -235,10 +242,16 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var slideRun: Motion.Runner? = null
     /** The room a slide is landing on (-1: none), so a finger catching it carries on from there. */
     private var landing = -1
+    /** Pulling the page up (the weather: let go past the line to ask again). */
+    private var lifting = false
+    private var startY = 0f
+    private var armed = false
+    private var liftRun: Motion.Runner? = null
 
     private fun began(e: MotionEvent) {
         downX = e.x; downY = e.y
         swiping = false
+        lifting = false
         // Not from the dock (its pills are tapped), nor while a sheet or menu is over the page.
         mayswipe = e.y < page.dock.top + page.dock.paddingTop && getChildAt(childCount - 1) === page
         vt?.recycle()
@@ -246,10 +259,20 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     }
 
     private fun startsSwipe(e: MotionEvent): Boolean {
-        if (!mayswipe || swiping) return swiping
+        if (!mayswipe || swiping || lifting) return swiping || lifting
         val dx = e.x - downX
         val dy = e.y - downY
-        if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.5f) {
+        // Up, in a room that asks again when pulled, with nothing more to scroll to: the page lifts.
+        if (room.pulls && !pullSun.busy && slideRun == null && dy < -slop * 1.5f && abs(dy) > abs(dx) * 1.5f &&
+            !page.scroll.canScrollVertically(1)) {
+            lifting = true
+            armed = false
+            liftRun?.cancel(); liftRun = null
+            startY = e.y + page.content.translationY / LIFT_GIVE
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+        if (!pullSun.busy && abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.5f) {
             swiping = true
             startX = e.x
             slideRun?.cancel()
@@ -284,6 +307,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             MotionEvent.ACTION_MOVE -> {
                 vt?.addMovement(e)
                 if (!startsSwipe(e)) return true
+                if (lifting) { lift(startY - e.y); return true }
                 var dx = e.x - startX + drag
                 // No room that way: it gives a little, as an end does.
                 if ((current == 0 && dx > 0f) || (current == 4 && dx < 0f)) dx *= 0.28f
@@ -291,6 +315,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                 put(dx.coerceIn(-w, w))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (lifting) { lifting = false; letGo(); vt?.recycle(); vt = null; return true }
                 if (swiping) {
                     vt?.addMovement(e)
                     vt?.computeCurrentVelocity(1000)
@@ -331,6 +356,63 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         peekCol?.alpha = 0.5f + 0.5f * f
         scene.blend(if (peekAt >= 0 && toward == peekAt) peekAt else -1, f)
     }
+
+    // ---------------------------------------------------------------- pulling up to ask again
+
+    /** The finger [dist] above where it started: the page follows it with less and less give. */
+    private fun lift(dist: Float) {
+        val most = 170 * d
+        val l = if (dist <= 0f) 0f else most * (1f - kotlin.math.exp(-dist * LIFT_GIVE / most))
+        setLift(l)
+        val now = l >= PullSun.LINE * d
+        if (now != armed) { armed = now; if (now) Buzz.buzz(this, Buzz.Kind.TICK) }
+    }
+
+    private fun setLift(l: Float) {
+        page.content.translationY = -l
+        pullSun.dockTop = page.dock.top.toFloat()
+        pullSun.lift = l
+    }
+
+    /** Let go: past the line it asks again, the page resting a little up while the sun turns; else it all sinks back. */
+    private fun letGo() {
+        val from = -page.content.translationY
+        if (armed && room.pull { ok -> asked(ok) }) {
+            Buzz.buzz(this, Buzz.Kind.SOFT)
+            pullSun.spin()
+            glideLift(from, PullSun.HOLD * d)
+        } else glideLift(from, 0f)
+        armed = false
+    }
+
+    private fun glideLift(from: Float, to: Float, done: () -> Unit = {}) {
+        liftRun?.cancel()
+        val s = Motion.sheet(from)
+        s.to(to)
+        liftRun = Motion.run(this, s, { setLift(it.coerceAtLeast(0f)) }, { liftRun = null; setLift(to); done() })
+    }
+
+    /** The answer came: the sun bursts (or just sets, if it didn't work) and the page settles, drawn in again. */
+    private fun asked(ok: Boolean) {
+        if (!isAttachedToWindow) return
+        pullSun.finish(ok)
+        if (!ok) Weather.trouble?.let { host.note(it) }
+        postDelayed({
+            glideLift(-page.content.translationY, 0f)
+            if (ok && room.pulls) { aside.text = room.aside(); build(true) }
+        }, if (Motion.on) 380L else 0L)
+    }
+
+    /** Leaving the room: nothing stays lifted, the sun goes. */
+    private fun unlift() {
+        liftRun?.cancel(); liftRun = null
+        lifting = false; armed = false
+        page.content.translationY = 0f
+        pullSun.stop()
+    }
+
+    /** Screenshots: the weather held pulled up past the line, its sun lit. */
+    fun demoPull() { pullSun.dockTop = page.dock.top.toFloat(); setLift(PullSun.LINE * d * 1.05f) }
 
     /** Screenshots: held mid-swipe, [f] of the way to the next room. */
     fun demoSwipe(f: Float) = put(-width * f)
@@ -405,6 +487,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** The room that came in becomes the page's own: its views move in as they are, nothing built again. */
     private fun land(i: Int) {
         landing = -1
+        unlift()
         val r = peek ?: return go(i)
         val b = peekBody ?: return go(i)
         room.gone()
@@ -513,7 +596,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         val band = Band(ctx)
         band.set(alarms, Store.timers(ctx), now, zone)
         if (opening) band.reveal()
-        Hold.attach(band) { _, _ -> dayMenu(band) }
+        Hold.attach(band, tap = true) { _, _ -> dayMenu(band) }
         this.band = band
         into.addView(band, Ui.lp(bottom = (6 * d).toInt()))
         into.addView(Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
@@ -671,7 +754,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
             if (!a.on) said(a)
         })
         rows.add(MenuPop.Row("Change", Glyphs.G.EDIT) { host.push(EditorScreen(host, a.id)) })
-        rows.add(MenuPop.Row("Delete", Glyphs.G.TRASH, Retro.BRICK, holdMs = 600L) { delete(a.id) })
+        rows.add(MenuPop.Row("Delete", Glyphs.G.TRASH, Retro.BRICK, gap = true) { delete(a.id) })
         return MenuPop(ctx, anchor, rows, host::note, beside = true, header = facts(a, now)).also { it.open(home) }
     }
 
@@ -1034,6 +1117,9 @@ class Band(ctx: Context) : View(ctx) {
 }
 
 /** Holds the room coming in during a swipe: as tall as it wants, its foot [gap] up from the bottom, as the page's words sit. */
+/** How much of the finger's pull the page takes as it's pulled up. */
+private const val LIFT_GIVE = 0.55f
+
 class PeekFrame(ctx: Context) : android.view.ViewGroup(ctx) {
     var gap = 0
 

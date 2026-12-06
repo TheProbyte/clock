@@ -81,6 +81,7 @@ object DebugHooks {
             "swipe_land" -> { val h = home(a, 2); h.postDelayed({ h.demoLetGo(0.45f) }, 900) }
             "band_held" -> { val h = home(a, 0); h.postDelayed({ h.roomAs<AlarmsRoom>()?.demoDay() }, 900) }
             "weather_held" -> { val h = home(a, 1); h.postDelayed({ h.roomAs<WeatherRoom>()?.demoHold() }, 900) }
+            "weather_pull" -> { val h = home(a, 1); h.postDelayed({ h.demoPull() }, 1400) }
             "stopwatch_held" -> { val h = home(a, 2); h.postDelayed({ h.roomAs<StopwatchRoom>()?.demoHold() }, 900) }
             "timer_held" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoHold() }, 900) }
             "city_held" -> { ChimeApp.prefs(a).cities = demoCities; val h = home(a, 4); h.postDelayed({ h.roomAs<WorldRoom>()?.demoHold() }, 900) }
