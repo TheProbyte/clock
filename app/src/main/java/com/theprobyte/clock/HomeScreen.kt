@@ -313,6 +313,9 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         scene.blend(if (peekAt >= 0 && toward == peekAt) peekAt else -1, f)
     }
 
+    /** Screenshots: held mid-swipe, [f] of the way to the next room. */
+    fun demoSwipe(f: Float) = put(-width * f)
+
     /** Builds room [i] beside the page, laid out as the page's own words are, so it lands exactly where it'll stay. */
     private fun makePeek(i: Int) {
         dropPeek()
