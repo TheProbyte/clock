@@ -127,6 +127,9 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
         }
     }
 
+    /** Opens the face's details, as a hold would (for screenshots). */
+    fun demoHold() { face?.let { details(it) } }
+
     /** Held: the time so far, the laps (fastest, slowest, the usual one) and what can be done. */
     private fun details(anchor: View): Held {
         val s = watch()

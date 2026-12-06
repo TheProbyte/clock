@@ -61,6 +61,9 @@ class TimersRoom(home: HomeScreen) : Room(home) {
 
     override fun gone() { rows = null; chips = null; dial = null; shown.clear(); faces.clear(); chipsFor = emptyList() }
 
+    /** Opens the first timer's details, as a hold would (for screenshots). */
+    fun demoHold() { val row = shown.values.firstOrNull() ?: return; Store.timer(ctx, row.id)?.let { menu(row, it) } }
+
     /** Screenshots: the dial turned to [m] minutes. */
     fun demoDial(m: Int) = dial?.show(m)
 

@@ -386,6 +386,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         band.set(alarms, Store.timers(ctx), now, zone)
         if (opening) band.reveal()
         Hold.attach(band) { _, _ -> dayMenu(band) }
+        this.band = band
         into.addView(band, Ui.lp(bottom = (6 * d).toInt()))
         into.addView(Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
             fontFeatureSettings = "tnum"
@@ -479,6 +480,10 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
     }
 
     private var first: Pair<View, Alarm>? = null
+    private var band: Band? = null
+
+    /** Opens the band's details, as a hold would (for screenshots). */
+    fun demoDay() { band?.let { dayMenu(it) } }
 
     /** The band held: the day's light, what rings in it, and a new alarm or skipping the next. */
     private fun dayMenu(band: Band): Held {

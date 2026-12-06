@@ -101,8 +101,14 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         Ui.pressable(c, 0.97f)
         c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
         Hold.attach(c) { _, _ -> nowMenu(c, f) }
+        nowCardView = c
         return c
     }
+
+    private var nowCardView: View? = null
+
+    /** Opens now's details, as a hold would (for screenshots). */
+    fun demoHold() { val c = nowCardView ?: return; Weather.forecast(ctx)?.let { nowMenu(c, it) } }
 
     private fun unit(f: Weather.Forecast) = if (f.mph) "mph" else "km/h"
 

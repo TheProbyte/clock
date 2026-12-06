@@ -71,8 +71,14 @@ class WorldRoom(home: HomeScreen) : Room(home) {
             when (light) { Cities.Light.DAY -> "day"; Cities.Light.DUSK -> "dusk"; Cities.Light.NIGHT -> "night" }
         box.isClickable = true
         Hold.attach(box) { _, _ -> menu(box, c, index, count) }
+        if (index == 0) firstCard = { menu(box, c, index, count) }
         return box
     }
+
+    private var firstCard: (() -> Unit)? = null
+
+    /** Opens the first city's details, as a hold would (for screenshots). */
+    fun demoHold() { firstCard?.invoke() }
 
     private fun menu(anchor: View, c: Cities.City, i: Int, count: Int): Held {
         val prefs = ChimeApp.prefs(ctx)

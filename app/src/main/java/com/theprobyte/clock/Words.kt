@@ -99,7 +99,8 @@ object Words {
 /** Settings › Help › Gestures: what's done by holding, swiping or dragging, which nothing on the screen shows. Add new ones here. */
 object Help {
     val GESTURES = listOf(
-        "Hold an alarm" to "Its menu: skip the next one, turn it off, or hold Delete",
+        "Hold an alarm" to "When it rings next and how it rings; skip the next one, turn it off, or hold Delete",
+        "Hold the next 24 hours" to "Sunrise, sunset, daylight and what rings; a new alarm, or skip the next",
         "Pull a page down" to "It stays lower, the top in reach. Push it up, or Back, to put it back",
         "Swipe home left or right" to "Alarms, weather, stopwatch, timers and the world clock, in that order",
         "Slide across the days" to "In an alarm, put a finger on a day and slide: every day passed turns the same way",
@@ -109,6 +110,8 @@ object Help {
         "Tap a timer" to "Pauses it or goes on; a done one stops",
         "Hold a timer" to "What it is and when it ends; rename it, reset it, or hold Delete",
         "Tap the stopwatch" to "Starts it and pauses it. Lap and Reset fade in beside it",
-        "Hold a city" to "Move it up or down, or take it away",
+        "Hold the stopwatch" to "Its laps: fastest, slowest and the average; copy the times",
+        "Hold the weather" to "Now: feels like, wind, damp, today's rain and light. Hold an hour or a day for its own",
+        "Hold a city" to "Its date, sunrise and sunset; move it up or down, or take it away",
     )
 }

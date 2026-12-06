@@ -77,6 +77,11 @@ object DebugHooks {
                 Notify.stopwatch(a)
             }
             "weather" -> home(a, 1)
+            "band_held" -> { val h = home(a, 0); h.postDelayed({ h.roomAs<AlarmsRoom>()?.demoDay() }, 900) }
+            "weather_held" -> { val h = home(a, 1); h.postDelayed({ h.roomAs<WeatherRoom>()?.demoHold() }, 900) }
+            "stopwatch_held" -> { val h = home(a, 2); h.postDelayed({ h.roomAs<StopwatchRoom>()?.demoHold() }, 900) }
+            "timer_held" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoHold() }, 900) }
+            "city_held" -> { ChimeApp.prefs(a).cities = demoCities; val h = home(a, 4); h.postDelayed({ h.roomAs<WorldRoom>()?.demoHold() }, 900) }
             "timers" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDial(25) }, 300) }
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }
