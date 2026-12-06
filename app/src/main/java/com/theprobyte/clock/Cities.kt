@@ -12,10 +12,15 @@ import kotlin.math.sin
  * where it is (for day or night). [id] is what Settings keeps.
  */
 object Cities {
-    class City(val id: String, val name: String, val country: String, val zone: String, val lat: Double, val lon: Double)
+    class City(val id: String, val name: String, val country: String, val zone: String, val lat: Double, val lon: Double, val region: String = "") {
+        /** "Indiana, United States", or just the country. */
+        val where get() = if (region.isEmpty()) country else "$region, $country"
+    }
 
-    private fun c(name: String, country: String, zone: String, lat: Double, lon: Double) =
-        City(Words.fold(name).replace(' ', '-') + "-" + Words.fold(country).take(3), name, country, zone, lat, lon)
+    private fun c(name: String, country: String, zone: String, lat: Double, lon: Double, region: String = "") =
+        City(Words.fold(name).replace(' ', '-') + "-" + Words.fold(country).take(3), name, country, zone, lat, lon, region)
+
+    private const val US = "United States"
 
     val ALL: List<City> = listOf(
         c("London", "United Kingdom", "Europe/London", 51.51, -0.13),
@@ -133,6 +138,73 @@ object Cities {
         c("São Paulo", "Brazil", "America/Sao_Paulo", -23.55, -46.63),
         c("Rio de Janeiro", "Brazil", "America/Sao_Paulo", -22.91, -43.17),
         c("Montevideo", "Uruguay", "America/Montevideo", -34.90, -56.16),
+        // More of the United States (with their states, so "Indiana" finds them), Canada and the world.
+        c("Indianapolis", US, "America/Indiana/Indianapolis", 39.77, -86.16, "Indiana"),
+        c("Fort Wayne", US, "America/Indiana/Indianapolis", 41.08, -85.14, "Indiana"),
+        c("Bloomington", US, "America/Indiana/Indianapolis", 39.17, -86.53, "Indiana"),
+        c("South Bend", US, "America/Indiana/Indianapolis", 41.68, -86.25, "Indiana"),
+        c("Lafayette", US, "America/Indiana/Indianapolis", 40.42, -86.88, "Indiana"),
+        c("Evansville", US, "America/Chicago", 37.97, -87.56, "Indiana"),
+        c("Louisville", US, "America/Kentucky/Louisville", 38.25, -85.76, "Kentucky"),
+        c("Cincinnati", US, "America/New_York", 39.10, -84.51, "Ohio"),
+        c("Columbus", US, "America/New_York", 39.96, -83.00, "Ohio"),
+        c("Cleveland", US, "America/New_York", 41.50, -81.69, "Ohio"),
+        c("Detroit", US, "America/Detroit", 42.33, -83.05, "Michigan"),
+        c("Grand Rapids", US, "America/Detroit", 42.96, -85.67, "Michigan"),
+        c("Pittsburgh", US, "America/New_York", 40.44, -80.00, "Pennsylvania"),
+        c("Philadelphia", US, "America/New_York", 39.95, -75.17, "Pennsylvania"),
+        c("Baltimore", US, "America/New_York", 39.29, -76.61, "Maryland"),
+        c("Charlotte", US, "America/New_York", 35.23, -80.84, "North Carolina"),
+        c("Raleigh", US, "America/New_York", 35.78, -78.64, "North Carolina"),
+        c("Orlando", US, "America/New_York", 28.54, -81.38, "Florida"),
+        c("Tampa", US, "America/New_York", 27.95, -82.46, "Florida"),
+        c("Nashville", US, "America/Chicago", 36.16, -86.78, "Tennessee"),
+        c("Memphis", US, "America/Chicago", 35.15, -90.05, "Tennessee"),
+        c("St. Louis", US, "America/Chicago", 38.63, -90.20, "Missouri"),
+        c("Kansas City", US, "America/Chicago", 39.10, -94.58, "Missouri"),
+        c("Milwaukee", US, "America/Chicago", 43.04, -87.91, "Wisconsin"),
+        c("Madison", US, "America/Chicago", 43.07, -89.40, "Wisconsin"),
+        c("Minneapolis", US, "America/Chicago", 44.98, -93.27, "Minnesota"),
+        c("Omaha", US, "America/Chicago", 41.26, -95.93, "Nebraska"),
+        c("Oklahoma City", US, "America/Chicago", 35.47, -97.52, "Oklahoma"),
+        c("New Orleans", US, "America/Chicago", 29.95, -90.07, "Louisiana"),
+        c("Austin", US, "America/Chicago", 30.27, -97.74, "Texas"),
+        c("San Antonio", US, "America/Chicago", 29.42, -98.49, "Texas"),
+        c("Albuquerque", US, "America/Denver", 35.08, -106.65, "New Mexico"),
+        c("Salt Lake City", US, "America/Denver", 40.76, -111.89, "Utah"),
+        c("Boise", US, "America/Boise", 43.62, -116.20, "Idaho"),
+        c("Portland", US, "America/Los_Angeles", 45.52, -122.68, "Oregon"),
+        c("San Diego", US, "America/Los_Angeles", 32.72, -117.16, "California"),
+        c("Sacramento", US, "America/Los_Angeles", 38.58, -121.49, "California"),
+        c("San Juan", "Puerto Rico", "America/Puerto_Rico", 18.47, -66.11),
+        c("Ottawa", "Canada", "America/Toronto", 45.42, -75.70, "Ontario"),
+        c("Quebec City", "Canada", "America/Toronto", 46.81, -71.21, "Quebec"),
+        c("Edmonton", "Canada", "America/Edmonton", 53.55, -113.49, "Alberta"),
+        c("Victoria", "Canada", "America/Vancouver", 48.43, -123.37, "British Columbia"),
+        c("Guadalajara", "Mexico", "America/Mexico_City", 20.66, -103.35),
+        c("Cancún", "Mexico", "America/Cancun", 21.16, -86.85),
+        c("Panama City", "Panama", "America/Panama", 8.98, -79.52),
+        c("Medellín", "Colombia", "America/Bogota", 6.24, -75.58),
+        c("Quito", "Ecuador", "America/Guayaquil", -0.18, -78.47),
+        c("Porto", "Portugal", "Europe/Lisbon", 41.16, -8.63),
+        c("Seville", "Spain", "Europe/Madrid", 37.39, -5.98),
+        c("Lyon", "France", "Europe/Paris", 45.76, 4.84),
+        c("Nice", "France", "Europe/Paris", 43.70, 7.27),
+        c("Hamburg", "Germany", "Europe/Berlin", 53.55, 9.99),
+        c("Frankfurt", "Germany", "Europe/Berlin", 50.11, 8.68),
+        c("Florence", "Italy", "Europe/Rome", 43.77, 11.26),
+        c("Venice", "Italy", "Europe/Rome", 45.44, 12.32),
+        c("Naples", "Italy", "Europe/Rome", 40.85, 14.27),
+        c("Kraków", "Poland", "Europe/Warsaw", 50.06, 19.94),
+        c("Belgrade", "Serbia", "Europe/Belgrade", 44.79, 20.45),
+        c("Sofia", "Bulgaria", "Europe/Sofia", 42.70, 23.32),
+        c("Marrakesh", "Morocco", "Africa/Casablanca", 31.63, -7.98),
+        c("Chennai", "India", "Asia/Kolkata", 13.08, 80.27),
+        c("Hyderabad", "India", "Asia/Kolkata", 17.39, 78.49),
+        c("Guangzhou", "China", "Asia/Shanghai", 23.13, 113.26),
+        c("Chengdu", "China", "Asia/Shanghai", 30.57, 104.07),
+        c("Kyoto", "Japan", "Asia/Tokyo", 35.01, 135.77),
+        c("Busan", "South Korea", "Asia/Seoul", 35.18, 129.08),
     )
 
     fun byId(id: String): City? = ALL.firstOrNull { it.id == id }
@@ -141,8 +213,42 @@ object Cities {
     fun find(q: String): List<City> {
         val f = Words.fold(q)
         if (f.isEmpty()) return ALL.sortedBy { it.name }
-        return ALL.filter { c -> Words.fold(c.name + " " + c.country + " " + c.zone.replace('_', ' ').replace('/', ' ')).contains(f) }
+        return ALL.filter { c -> Words.fold(c.name + " " + c.region + " " + c.country + " " + c.zone.replace('_', ' ').replace('/', ' ')).contains(f) }
             .sortedWith(compareBy({ !Words.fold(it.name).startsWith(f) }, { it.name }))
+    }
+
+    /**
+     * Where the phone is, near enough for the sun: a bundled city in the phone's time zone (the one the zone
+     * is named after first), or, for a zone with none, a place on its offset's meridian. Nothing is asked for.
+     */
+    fun here(zone: ZoneId, ms: Long = System.currentTimeMillis()): City {
+        val id = zone.id
+        val last = Words.fold(id.substringAfterLast('/').replace('_', ' '))
+        val same = ALL.filter { it.zone == id }
+        same.firstOrNull { Words.fold(it.name) == last }?.let { return it }
+        same.firstOrNull()?.let { return it }
+        val off = zone.rules.getStandardOffset(Instant.ofEpochMilli(ms)).totalSeconds / 3600.0
+        return City("here", last, "", id, 40.0, off * 15.0)
+    }
+
+    /**
+     * Sunrise and sunset on [date] at [lat], [lon], in minutes after that day's midnight in [zone]
+     * (NOAA's way, to a minute or two). Null where the sun doesn't rise or set that day (far north or south).
+     */
+    fun sunTimes(date: java.time.LocalDate, lat: Double, lon: Double, zone: ZoneId): Pair<Int, Int>? {
+        val noon = date.atTime(12, 0).atZone(zone)
+        val g = 2 * PI / 365 * (date.dayOfYear - 1)
+        val eq = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g))
+        val decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) -
+            0.002697 * cos(3 * g) + 0.00148 * sin(3 * g)
+        val la = Math.toRadians(lat)
+        val x = cos(Math.toRadians(90.833)) / (cos(la) * cos(decl)) - kotlin.math.tan(la) * kotlin.math.tan(decl)
+        if (x > 1.0 || x < -1.0) return null
+        val ha = Math.toDegrees(acos(x))
+        val offset = noon.offset.totalSeconds / 60.0
+        val rise = 720 - 4 * (lon + ha) - eq + offset
+        val set = 720 - 4 * (lon - ha) - eq + offset
+        return Math.round(rise).toInt() to Math.round(set).toInt()
     }
 
     /** The sun's height above the horizon in degrees, at [ms] over [lat], [lon] (NOAA's way, near enough for day or night). */

@@ -45,4 +45,27 @@ class CitiesTest {
         assertTrue(Cities.find("japan").any { it.name == "Tokyo" })
         assertEquals("New York", Cities.find("new y").first().name)
     }
+
+    @Test fun indianapolisIsHereAndFound() {
+        assertEquals("Indianapolis", Cities.find("indianapolis").first().name)
+        assertTrue(Cities.find("indiana").any { it.name == "Fort Wayne" })
+        assertEquals("Indianapolis", Cities.here(ZoneId.of("America/Indiana/Indianapolis")).name)
+        assertEquals("Chicago", Cities.here(ZoneId.of("America/Chicago")).name)
+        // A zone with no city of its own still has somewhere to stand.
+        assertEquals("here", Cities.here(ZoneId.of("Asia/Yakutsk")).id)
+    }
+
+    @Test fun sunriseAndSunset() {
+        val indy = ZoneId.of("America/Indiana/Indianapolis")
+        // Midsummer in Indianapolis: up about 6:16, down about 9:16 in the evening.
+        val (rise, set) = Cities.sunTimes(java.time.LocalDate.of(2025, 6, 21), 39.77, -86.16, indy)!!
+        assertTrue("rise $rise", rise in 371..381)
+        assertTrue("set $set", set in 1271..1281)
+        // Midwinter: about 8:04 and 5:23.
+        val (wr, ws) = Cities.sunTimes(java.time.LocalDate.of(2025, 12, 21), 39.77, -86.16, indy)!!
+        assertTrue("rise $wr", wr in 479..489)
+        assertTrue("set $ws", ws in 318 + 720..328 + 720)
+        // Tromsø in midwinter: no sunrise at all.
+        assertEquals(null, Cities.sunTimes(java.time.LocalDate.of(2025, 12, 21), 69.65, 18.96, ZoneId.of("Europe/Oslo")))
+    }
 }
