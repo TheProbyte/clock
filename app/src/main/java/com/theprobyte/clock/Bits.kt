@@ -408,3 +408,48 @@ object Facts {
         return box
     }
 }
+
+/**
+ * Numbers that change in place without moving: every digit drawn in a cell as wide as the widest digit
+ * (Fraunces' figures aren't all one width, so tabular figures alone still let a ticking time shift about).
+ * Measured once per size and face; nothing is made as it draws.
+ */
+class Cells {
+    private val widths = FloatArray(10)
+    private val one = CharArray(1)
+    private var forSize = -1f
+    private var forFace: android.graphics.Typeface? = null
+    private var cell = 0f
+
+    private fun fit(p: android.graphics.Paint) {
+        if (p.textSize == forSize && p.typeface === forFace) return
+        forSize = p.textSize; forFace = p.typeface
+        cell = 0f
+        for (i in 0..9) { one[0] = '0' + i; widths[i] = p.measureText(one, 0, 1); cell = maxOf(cell, widths[i]) }
+    }
+
+    /** How wide [n] letters of [b] are, drawn in cells. */
+    fun width(p: android.graphics.Paint, b: CharArray, n: Int): Float {
+        fit(p)
+        var w = 0f
+        for (i in 0 until n) w += if (b[i] in '0'..'9') cell else p.measureText(b, i, 1)
+        return w
+    }
+
+    /** Draws [n] letters of [b] from [x] (the paint left-aligned); returns where it ended. */
+    fun draw(c: android.graphics.Canvas, p: android.graphics.Paint, b: CharArray, n: Int, x: Float, y: Float): Float {
+        fit(p)
+        var at = x
+        for (i in 0 until n) {
+            val ch = b[i]
+            if (ch in '0'..'9') {
+                c.drawText(b, i, 1, at + (cell - widths[ch - '0']) / 2f, y, p)
+                at += cell
+            } else {
+                c.drawText(b, i, 1, at, y, p)
+                at += p.measureText(b, i, 1)
+            }
+        }
+        return at
+    }
+}

@@ -277,6 +277,8 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
     private val swell = Motion.hover(0f)
     private var moving = false
     private var shownWords = ""
+    private var wordChars = CharArray(0)
+    private val cells = Cells()
     private var shownUnder = ""
     private var wordsFor = Long.MIN_VALUE
     private var underFor = Long.MIN_VALUE
@@ -342,16 +344,19 @@ class TimerFace(ctx: Context, private val id: Long) : View(ctx) {
         drawGlyph(c, Glyphs.G.CLOSE, cx, cy, kd, Retro.BRICK)
         // The time left, at the right (made into words once per second, not per frame).
         val sec = if (t.ringing) -1L else (left + 999) / 1000
-        if (sec != wordsFor) { wordsFor = sec; shownWords = if (t.ringing) "Done" else Words.span(left) }
+        if (sec != wordsFor) { wordsFor = sec; shownWords = if (t.ringing) "Done" else Words.span(left); wordChars = shownWords.toCharArray() }
         big.typeface = Fonts.display
         big.textSize = 26 * d
         big.color = Retro.blend(if (t.running) Retro.INK else Retro.withAlpha(Retro.INK, 0.6f), Retro.BRICK, kd)
         val sw = 1f + 0.06f * swell.value
         val bx = width - 6 * d
         if (sw != 1f) { c.save(); c.scale(sw, sw, bx, cy) }
-        c.drawText(shownWords, bx, cy + 9 * d, big)
+        // Digits in even cells, so the time doesn't wobble as it counts.
+        big.textAlign = Paint.Align.LEFT
+        val ww = cells.width(big, wordChars, wordChars.size)
+        cells.draw(c, big, wordChars, wordChars.size, bx - ww, cy + 9 * d)
         if (sw != 1f) c.restore()
-        val room = width - 6 * d - big.measureText(shownWords) - 12 * d
+        val room = width - 6 * d - ww - 12 * d
         // Its name, and when it ends, at the left.
         val x = cx + r + 12 * d
         small.textSize = 14 * d

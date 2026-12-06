@@ -739,8 +739,8 @@ class Band(ctx: Context) : View(ctx) {
     private val dots = ArrayList<Long>()
     private var h24 = true
     private var shadedFor = -1f
-    /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now. */
-    private val grow = Spring(1f, 90f, 1f)
+    /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now, slowly and evenly. */
+    private val grow = Spring(1f, 16f, 1f)
     private val growClock = Motion.Clock()
 
     init { background = glass }
@@ -748,7 +748,7 @@ class Band(ctx: Context) : View(ctx) {
     fun reveal() {
         if (!Motion.on) return
         grow.snap(0f)
-        grow.to(1f, 160L, growClock.nowMs)
+        grow.to(1f, 220L, growClock.nowMs)
         growClock.rest()
         postInvalidateOnAnimation()
     }

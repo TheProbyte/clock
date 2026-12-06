@@ -276,6 +276,9 @@ class WatchFace(ctx: Context) : View(ctx) {
         round.snap(0f); round.to(1f, 100L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
     }
 
+    private val bigCells = Cells()
+    private val csCells = Cells()
+    private val smallCells = Cells()
     private val mainBuf = CharArray(12)
     private val csBuf = charArrayOf('.', '0', '0')
     private val lapBuf = CharArray(16)
@@ -379,17 +382,19 @@ class WatchFace(ctx: Context) : View(ctx) {
         }
 
         if (total > 0) {
+            // Winding back to 0, the dot fades as it nears the top, so it's gone by the time it lands (no pop).
+            val fade = if (winding) { val q = (k / 0.35f).coerceIn(0f, 1f); q * q * (3f - 2f * q) } else 1f
             val a = Math.toRadians(sec * 6.0 - 90.0)
             val dx = cx + cos(a).toFloat() * (r + 1 * d)
             val dy = cy + sin(a).toFloat() * (r + 1 * d)
             val fl = flash.value.coerceIn(0f, 1f)
             // A soft light round it, brighter while running and on a lap.
-            glow.color = Retro.withAlpha(Retro.MUSTARD, (0.1f + 0.12f * fl) * lv)
+            glow.color = Retro.withAlpha(Retro.MUSTARD, (0.1f + 0.12f * fl) * lv * fade)
             c.drawCircle(dx, dy, (14 + 8 * fl) * d, glow)
-            glow.color = Retro.withAlpha(Retro.MUSTARD, 0.16f * lv)
+            glow.color = Retro.withAlpha(Retro.MUSTARD, 0.16f * lv * fade)
             c.drawCircle(dx, dy, 10 * d, glow)
-            dot.color = Retro.blend(Retro.withAlpha(Retro.INK, 0.6f), Retro.MUSTARD, 0.35f + 0.65f * lv)
-            c.drawCircle(dx, dy, 5.5f * d, dot)
+            dot.color = Retro.withAlpha(Retro.blend(Retro.withAlpha(Retro.INK, 0.6f), Retro.MUSTARD, 0.35f + 0.65f * lv), fade)
+            c.drawCircle(dx, dy, 5.5f * d * (0.6f + 0.4f * fade), dot)
         }
 
         // The time: minutes and seconds big, hundredths smaller beside them (written into kept letters,
@@ -402,20 +407,21 @@ class WatchFace(ctx: Context) : View(ctx) {
         if (n != sizedFor || r != sizedR) {
             sizedFor = n; sizedR = r
             big.textSize = (r * 0.38f).coerceAtMost(60 * d)
-            while (big.measureText(mainBuf, 0, n) * 1.4f > r * 1.45f && big.textSize > 20 * d) big.textSize -= 2 * d
+            while (bigCells.width(big, mainBuf, n) * 1.4f > r * 1.45f && big.textSize > 20 * d) big.textSize -= 2 * d
             size = big.textSize
         }
         big.textSize = size
-        val mw = big.measureText(mainBuf, 0, n)
+        val mw = bigCells.width(big, mainBuf, n)
         big.textSize = size * 0.5f
-        val cw = big.measureText(csBuf, 0, 3)
+        val cw = csCells.width(big, csBuf, 3)
+        // Centred on the time's width for its number of digits, so a ticking time never moves sideways.
         val x0 = cx - (mw + cw) / 2f
         val base = cy + size * 0.32f
         big.textSize = size
-        c.drawText(mainBuf, 0, n, x0, base, big)
+        bigCells.draw(c, big, mainBuf, n, x0, base)
         big.textSize = size * 0.5f
         big.color = Retro.DIM
-        c.drawText(csBuf, 0, 3, x0 + mw, base, big)
+        csCells.draw(c, big, csBuf, 3, x0 + mw, base)
 
         small.textSize = 13 * d
         small.color = if (total == 0L && !winding) Retro.MUSTARD else Retro.DIM
@@ -428,10 +434,10 @@ class WatchFace(ctx: Context) : View(ctx) {
             lapBuf[m++] = '0' + ((lap.coerceAtLeast(0L) / 100) % 10).toInt()
             lapBuf[m++] = '0' + ((lap.coerceAtLeast(0L) / 10) % 10).toInt()
             val ww = small.measureText(lapWords)
-            val tw = small.measureText(lapBuf, 0, m)
             small.textAlign = Paint.Align.LEFT
+            val tw = smallCells.width(small, lapBuf, m)
             c.drawText(lapWords, cx - (ww + tw) / 2f, base + 30 * d, small)
-            c.drawText(lapBuf, 0, m, cx - (ww + tw) / 2f + ww, base + 30 * d, small)
+            smallCells.draw(c, small, lapBuf, m, cx - (ww + tw) / 2f + ww, base + 30 * d)
             small.textAlign = Paint.Align.CENTER
         } else {
             val under = when {
