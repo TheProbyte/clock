@@ -72,6 +72,7 @@ class TimersRoom(home: HomeScreen) : Room(home) {
         val dl = TimerDial(ctx, start = { sec -> Timers.start(ctx, sec) }, held = { create(it) })
         dial = dl
         into.addView(dl, Ui.lp(top = (2 * d).toInt()))
+        if (opening) dl.reveal()
         // The lengths you use, under the dial, nearest the thumb.
         val ch = Ui.hbox(ctx)
         ch.gravity = Gravity.CENTER_HORIZONTAL
@@ -492,6 +493,13 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
     private val press = Motion.press()
     private var lastWhole = 0
     private var buzzedAt = 0L
+    /** 0 → 1 as the ticks come in round the ring, arriving. */
+    private val round = Spring(1f, 60f, 1f)
+
+    fun reveal() {
+        if (!Motion.on) return
+        round.snap(0f); round.to(1f, 100L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
+    }
 
     init {
         isClickable = true
@@ -668,6 +676,8 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
             if (still) { unwinding = false; at = 0f; lastWhole = 0; contentDescription = said() } else moving = true
         }
         if (press.step(dt, nowMs)) moving = true
+        if (round.value < 1f && round.step(dt, nowMs)) moving = true
+        val rv = round.value
 
         val o = outer
         val tr = o - 17 * d
@@ -689,7 +699,7 @@ class TimerDial(ctx: Context, private val start: (Int) -> Unit, private val held
             val a = Math.toRadians(i * 6.0 - 90.0)
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             val long = i % 5 == 0
-            tick.color = Retro.withAlpha(Retro.INK, if (long) 0.34f else 0.14f)
+            tick.color = Retro.withAlpha(Retro.INK, (if (long) 0.34f else 0.14f) * (if (rv < 1f) ((rv * 66f - i) / 6f).coerceIn(0f, 1f) else 1f))
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
             val r1 = tr - (if (long) 7 else 4) * d
             val r2 = tr + (if (long) 7 else 4) * d

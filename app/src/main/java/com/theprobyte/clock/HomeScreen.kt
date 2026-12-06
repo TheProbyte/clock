@@ -38,6 +38,8 @@ abstract class Room(val home: HomeScreen) {
     open val ticks: Boolean get() = false
     /** The room's main thing (the stopwatch's face, the timer dial): the sky behind centres on it. */
     open fun focus(): View? = null
+    /** True while [build] runs for the room arriving (the app opening, or a swipe to it): its things may draw themselves in. */
+    var opening = false
     /** Called when the room goes (its views are let go). */
     open fun gone() {}
 
@@ -173,6 +175,15 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     override fun onShown() {
         scene.go()
+        // The first time, the dock rises in under the thumb as the room's things come in above it.
+        if (!built && Motion.on) {
+            val dock = page.dock
+            val s = Motion.sheet(1f)
+            s.to(0f, 120L, System.nanoTime() / 1_000_000)
+            dock.translationY = 46 * d
+            dock.alpha = 0f
+            Motion.run(dock, s, { v -> dock.translationY = 46 * d * v; dock.alpha = (1f - v).coerceIn(0f, 1f) }, { dock.translationY = 0f; dock.alpha = 1f })
+        }
         build(!built)
         built = true
     }
@@ -183,11 +194,13 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (!room.update()) build(false)
     }
 
-    private fun build(animate: Boolean) {
+    private fun build(animate: Boolean, arriving: Boolean = animate) {
         titleView.text = room.title
         aside.text = room.aside()
         body.removeAllViews()
+        room.opening = arriving
         room.build(body)
+        room.opening = false
         if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 28L)
     }
 
@@ -287,6 +300,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val dir = if (i > current) -1f else 1f
         val w = width.toFloat().coerceAtLeast(1f)
         rooms.choose(i, true)
+        scene.to(i)
         val out = Motion.leave(0f)
         out.to(1f)
         val startA = page.content.alpha
@@ -296,7 +310,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             page.content.alpha = startA * (1f - c)
         }, {
             swap(i)
-            build(false)
+            build(false, arriving = true)
             val inn = Motion.sheet(1f)
             inn.to(0f)
             page.content.translationX = -dir * w * 0.35f
@@ -370,6 +384,7 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         val alarms = Store.alarms(ctx)
         val band = Band(ctx)
         band.set(alarms, Store.timers(ctx), now, zone)
+        if (opening) band.reveal()
         into.addView(band, Ui.lp(bottom = (6 * d).toInt()))
         into.addView(Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
             fontFeatureSettings = "tnum"
@@ -573,8 +588,19 @@ class Band(ctx: Context) : View(ctx) {
     private val dots = ArrayList<Long>()
     private var h24 = true
     private var shadedFor = -1f
+    /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now. */
+    private val grow = Spring(1f, 90f, 1f)
+    private val growClock = Motion.Clock()
 
     init { background = glass }
+
+    fun reveal() {
+        if (!Motion.on) return
+        grow.snap(0f)
+        grow.to(1f, 160L, growClock.nowMs)
+        growClock.rest()
+        postInvalidateOnAnimation()
+    }
 
     fun set(alarms: List<Alarm>, timers: List<Timer>, now: Long, zone: ZoneId) {
         this.now = now
@@ -636,6 +662,17 @@ class Band(ctx: Context) : View(ctx) {
      */
     override fun onDraw(c: Canvas) {
         if (now == 0L) return
+        val realNow = now
+        val gk = if (grow.value < 1f || grow.target < 1f) {
+            if (grow.step(growClock.dt(), growClock.nowMs)) postInvalidateOnAnimation()
+            grow.value.coerceIn(0f, 1f)
+        } else 1f
+        // While it draws in, "now" travels from the band's start.
+        now = startMs + ((realNow - startMs) * gk).toLong()
+        try { drawBand(c, gk) } finally { now = realNow }
+    }
+
+    private fun drawBand(c: Canvas, gk: Float) {
         val l = left
         val r = right
         val hz = horizon
@@ -738,7 +775,9 @@ class Band(ctx: Context) : View(ctx) {
             c.drawRect(hx - 0.5f * d, hz + 3 * d, hx + 0.5f * d, hz + 7 * d, p)
         }
 
-        // Timers ending.
+        // Timers ending (they, the alarms and the hours come in as the day finishes drawing).
+        val ak = ((gk - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        if (ak < 1f) c.saveLayerAlpha(0f, hz - 12 * d, width.toFloat(), height.toFloat(), (255 * ak).toInt())
         for (t in dots) {
             p.color = Retro.BG; c.drawCircle(x(t), hz, 5 * d, p)
             p.color = Retro.TEAL; c.drawCircle(x(t), hz, 3.5f * d, p)
@@ -771,5 +810,6 @@ class Band(ctx: Context) : View(ctx) {
             c.drawText(label, cx, hz + 30 * d, words)
             lastEnd = cx + w / 2
         }
+        if (ak < 1f) c.restore()
     }
 }

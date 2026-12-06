@@ -59,8 +59,11 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         }
         into.addView(nowCard(f), Ui.lp(bottom = (10 * d).toInt()))
         alarmLine(f)?.let { into.addView(it, Ui.lp(bottom = (10 * d).toInt())) }
-        into.addView(HoursView(ctx, f), Ui.lp(bottom = (10 * d).toInt()))
-        into.addView(DaysView(ctx, f), Ui.lp(bottom = (8 * d).toInt()))
+        val hv = HoursView(ctx, f)
+        into.addView(hv, Ui.lp(bottom = (10 * d).toInt()))
+        val dv = DaysView(ctx, f)
+        into.addView(dv, Ui.lp(bottom = (8 * d).toInt()))
+        if (opening) { hv.reveal(); dv.reveal() }
         place(into)
     }
 
@@ -78,7 +81,10 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         c.background = Glass(26 * d, d, null, Glass.Depth.FLOAT).apply { glow = Retro.withAlpha(tint, 0.55f); glowX = 60 * d; glowY = 50 * d }
         c.setPadding((14 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (14 * d).toInt())
         c.addView(SkyArt(ctx, n.code, n.day), LinearLayout.LayoutParams((84 * d).toInt(), (84 * d).toInt()).apply { rightMargin = (10 * d).toInt() })
-        c.addView(Ui.text(ctx, "${n.temp}°", 60f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false })
+        val temp = Ui.text(ctx, "${n.temp}°", 60f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false }
+        c.addView(temp)
+        // Arriving, the temperature counts up (or down) to now's from a little way off.
+        if (opening && Motion.on) Motion.count(temp, n.temp + if (n.temp >= 0) -12 else 12, n.temp) { "$it°" }
         val col = Ui.vbox(ctx)
         col.gravity = Gravity.END
         val today = f.days.firstOrNull()
@@ -228,6 +234,14 @@ class HoursView(ctx: Context, f: Weather.Forecast) : View(ctx) {
     private val path = Path()
     private val area = Path()
     private val rf = RectF()
+    private val grow = Spring(1f, 70f, 1f)
+    private val clock = Motion.Clock()
+
+    /** The line draws itself in from now, the hours' skies and words coming with it. */
+    fun reveal() {
+        if (!Motion.on) return
+        grow.snap(0f); grow.to(1f, 120L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
+    }
 
     init {
         background = Glass(22 * d, d)
@@ -238,6 +252,14 @@ class HoursView(ctx: Context, f: Weather.Forecast) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         if (hours.size < 2) return
+        if (grow.value < 1f && grow.step(clock.dt(), clock.nowMs)) postInvalidateOnAnimation()
+        val gk = grow.value.coerceIn(0f, 1f)
+        if (gk < 1f) { c.save(); c.clipRect(0f, 0f, width * gk + 8 * d, height.toFloat()) }
+        drawHours(c)
+        if (gk < 1f) c.restore()
+    }
+
+    private fun drawHours(c: Canvas) {
         val l = 14 * d
         val r = width - 14 * d
         val step = (r - l) / hours.size
@@ -306,6 +328,19 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
     private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rf = RectF()
+    private val grow = Array(5) { Spring(1f, 150f, 0.72f) }
+    private val clock = Motion.Clock()
+    private var growing = false
+
+    /** Each day's bar grows out from its middle, one after another. */
+    fun reveal() {
+        if (!Motion.on) return
+        val now = clock.nowMs
+        for ((i, g) in grow.withIndex()) { g.snap(0f); g.to(1f, 180L + 70L * i, now) }
+        growing = true
+        clock.rest()
+        postInvalidateOnAnimation()
+    }
 
     init {
         background = Glass(22 * d, d)
@@ -327,6 +362,12 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         if (days.isEmpty()) return
+        if (growing) {
+            val dt = clock.dt(); val now = clock.nowMs
+            var still = false
+            for (g in grow) still = g.step(dt, now) or still
+            if (still) postInvalidateOnAnimation() else growing = false
+        }
         val lo = days.minOf { it.low }
         val hi = days.maxOf { it.high }.coerceAtLeast(lo + 1)
         val padX = 16 * d
@@ -360,9 +401,13 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
             bar.shader = null
             bar.color = Retro.withAlpha(Retro.INK, 0.07f)
             c.drawRoundRect(rf, 3 * d, 3 * d, bar)
-            val a = barL + (barR - barL) * (day.low - lo) / (hi - lo).toFloat()
-            val b = barL + (barR - barL) * (day.high - lo) / (hi - lo).toFloat()
-            rf.set(a, mid - 2.5f * d, maxOf(b, a + 5 * d), mid + 2.5f * d)
+            val a0 = barL + (barR - barL) * (day.low - lo) / (hi - lo).toFloat()
+            val b0 = maxOf(barL + (barR - barL) * (day.high - lo) / (hi - lo).toFloat(), a0 + 5 * d)
+            val gk = grow[i.coerceAtMost(4)].value
+            val m0 = (a0 + b0) / 2
+            val a = m0 + (a0 - m0) * gk
+            val b = m0 + (b0 - m0) * gk
+            rf.set(a, mid - 2.5f * d, maxOf(b, a + 0.5f * d), mid + 2.5f * d)
             bar.color = android.graphics.Color.WHITE
             bar.shader = android.graphics.LinearGradient(barL, 0f, barR, 0f, Retro.TEAL, Retro.MUSTARD, android.graphics.Shader.TileMode.CLAMP)
             c.drawRoundRect(rf, 3 * d, 3 * d, bar)

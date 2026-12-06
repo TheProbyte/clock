@@ -61,6 +61,7 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
         val stage = FrameLayout(ctx)
         val f = WatchFace(ctx)
         face = f
+        if (opening) f.reveal()
         f.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); toggle() }
         stage.addView(f, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
 
@@ -226,6 +227,14 @@ class WatchFace(ctx: Context) : View(ctx) {
         setMeasuredDimension(width, minOf(width, (310 * d).toInt()))
     }
 
+    /** 0 → 1 as the ticks come in round the face, arriving. */
+    private val round = Spring(1f, 60f, 1f)
+
+    fun reveal() {
+        if (!Motion.on) return
+        round.snap(0f); round.to(1f, 100L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
+    }
+
     private val mainBuf = CharArray(12)
     private val csBuf = charArrayOf('.', '0', '0')
     private val lapBuf = CharArray(16)
@@ -263,7 +272,8 @@ class WatchFace(ctx: Context) : View(ctx) {
         live.to(if (s.running) 1f else 0f)
         val dt = clock.dt(); val nowMs = clock.nowMs
         if (!Motion.on) { live.snap(live.target); wind.snap(wind.target); flash.snap(flash.target) }
-        val moving = live.step(dt, nowMs) or wind.step(dt, nowMs) or flash.step(dt, nowMs)
+        val moving = live.step(dt, nowMs) or wind.step(dt, nowMs) or flash.step(dt, nowMs) or (round.value < 1f && round.step(dt, nowMs))
+        val rv = round.value
         val winding = wind.value > 0.0005f && from > 0L
         val k = wind.value.coerceIn(0f, 1f)
         val total = if (winding) (from * k).toLong() else s.total(e)
@@ -307,6 +317,9 @@ class WatchFace(ctx: Context) : View(ctx) {
             val long = i % 5 == 0
             val lit = total > 0 && i <= sec.toInt()
             tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
+            // Arriving, the ticks come in round the face, one after another.
+            val tf = if (rv < 1f) ((rv * 66f - i) / 6f).coerceIn(0f, 1f) else 1f
+            if (tf < 1f) tick.color = Retro.withAlpha(tick.color, tf)
             tick.strokeWidth = (if (long) 2.4f else 1.6f) * d
             val r1 = r - (if (long) 16 else 10) * d
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r, cy + sa * r, tick)
