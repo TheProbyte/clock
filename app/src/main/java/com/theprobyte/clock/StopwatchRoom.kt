@@ -224,6 +224,35 @@ class WatchFace(ctx: Context) : View(ctx) {
         setMeasuredDimension(width, minOf(width, (310 * d).toInt()))
     }
 
+    private val mainBuf = CharArray(12)
+    private val csBuf = charArrayOf('.', '0', '0')
+    private val lapBuf = CharArray(16)
+    private var lapWords = ""
+    private var lapWordsFor = -1
+    private var sizedFor = -1
+    private var sizedR = 0f
+    private var size = 0f
+
+    /** "12:05" or "1:02:05" written into [b]; returns how many letters. */
+    private fun clockInto(b: CharArray, ms: Long): Int {
+        val t = ms.coerceAtLeast(0L) / 1000
+        val h = t / 3600
+        val m = (t / 60) % 60
+        val sec = t % 60
+        var i = 0
+        if (h > 0) {
+            val hs = h.toString()
+            for (ch in hs) b[i++] = ch
+            b[i++] = ':'
+            b[i++] = '0' + (m / 10).toInt()
+        } else if (m >= 10) b[i++] = '0' + (m / 10).toInt()
+        b[i++] = '0' + (m % 10).toInt()
+        b[i++] = ':'
+        b[i++] = '0' + (sec / 10).toInt()
+        b[i++] = '0' + (sec % 10).toInt()
+        return i
+    }
+
     override fun onDraw(c: Canvas) {
         val s = Store.stopwatch(context)
         val e = SystemClock.elapsedRealtime()
@@ -272,8 +301,7 @@ class WatchFace(ctx: Context) : View(ctx) {
         }
 
         for (i in 0 until 60) {
-            val a = Math.toRadians(i * 6.0 - 90.0)
-            val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
+            val ca = COS[i]; val sa = SIN[i]
             val long = i % 5 == 0
             val lit = total > 0 && i <= sec.toInt()
             tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
@@ -308,36 +336,56 @@ class WatchFace(ctx: Context) : View(ctx) {
             c.drawCircle(dx, dy, 5.5f * d, dot)
         }
 
-        // The time: minutes and seconds big, hundredths smaller beside them.
-        val all = StopwatchRoom.hundredths(total)
-        val main = all.substringBeforeLast('.')
-        val cs = "." + all.substringAfterLast('.')
+        // The time: minutes and seconds big, hundredths smaller beside them (written into kept letters,
+        // so a running stopwatch makes nothing new each frame; sized again only when it gains a digit).
+        val n = clockInto(mainBuf, total)
+        csBuf[1] = '0' + ((total.coerceAtLeast(0L) / 100) % 10).toInt()
+        csBuf[2] = '0' + ((total.coerceAtLeast(0L) / 10) % 10).toInt()
         big.typeface = Fonts.display
         big.color = if (total == 0L) Retro.withAlpha(Retro.INK, 0.55f) else Retro.INK
-        big.textSize = (r * 0.38f).coerceAtMost(60 * d)
-        while (big.measureText(main) * 1.4f > r * 1.45f && big.textSize > 20 * d) big.textSize -= 2 * d
-        val mw = big.measureText(main)
-        val size = big.textSize
+        if (n != sizedFor || r != sizedR) {
+            sizedFor = n; sizedR = r
+            big.textSize = (r * 0.38f).coerceAtMost(60 * d)
+            while (big.measureText(mainBuf, 0, n) * 1.4f > r * 1.45f && big.textSize > 20 * d) big.textSize -= 2 * d
+            size = big.textSize
+        }
+        big.textSize = size
+        val mw = big.measureText(mainBuf, 0, n)
         big.textSize = size * 0.5f
-        val cw = big.measureText(cs)
+        val cw = big.measureText(csBuf, 0, 3)
         val x0 = cx - (mw + cw) / 2f
         val base = cy + size * 0.32f
         big.textSize = size
-        c.drawText(main, x0, base, big)
+        c.drawText(mainBuf, 0, n, x0, base, big)
         big.textSize = size * 0.5f
         big.color = Retro.DIM
-        c.drawText(cs, x0 + mw, base, big)
+        c.drawText(csBuf, 0, 3, x0 + mw, base, big)
 
         small.textSize = 13 * d
-        val under = when {
-            winding -> "Back to 0"
-            s.laps.isNotEmpty() -> "Lap ${s.laps.size + 1} · " + StopwatchRoom.hundredths(total - s.laps.last())
-            total == 0L -> "Tap to start"
-            s.running -> "Tap to pause"
-            else -> "Paused · tap to go on"
-        }
         small.color = if (total == 0L && !winding) Retro.MUSTARD else Retro.DIM
-        c.drawText(under, cx, base + 30 * d, small)
+        if (!winding && s.laps.isNotEmpty()) {
+            // "Lap 3 · 0:12.48": the words kept, only the lap's time written each frame.
+            if (lapWordsFor != s.laps.size) { lapWordsFor = s.laps.size; lapWords = "Lap ${s.laps.size + 1} · " }
+            val lap = total - s.laps.last()
+            var m = clockInto(lapBuf, lap)
+            lapBuf[m++] = '.'
+            lapBuf[m++] = '0' + ((lap.coerceAtLeast(0L) / 100) % 10).toInt()
+            lapBuf[m++] = '0' + ((lap.coerceAtLeast(0L) / 10) % 10).toInt()
+            val ww = small.measureText(lapWords)
+            val tw = small.measureText(lapBuf, 0, m)
+            small.textAlign = Paint.Align.LEFT
+            c.drawText(lapWords, cx - (ww + tw) / 2f, base + 30 * d, small)
+            c.drawText(lapBuf, 0, m, cx - (ww + tw) / 2f + ww, base + 30 * d, small)
+            small.textAlign = Paint.Align.CENTER
+        } else {
+            val under = when {
+                winding -> "Back to 0"
+                total == 0L -> "Tap to start"
+                s.running -> "Tap to pause"
+                else -> "Paused · tap to go on"
+            }
+            c.drawText(under, cx, base + 30 * d, small)
+        }
         if ((s.running || moving) && isShown) postInvalidateOnAnimation() else clock.rest()
     }
 }
@@ -446,3 +494,7 @@ class LapsView(ctx: Context) : View(ctx) {
         c.restore()
     }
 }
+
+/** Where each of the 60 ticks points, worked out once. */
+private val COS = FloatArray(60) { cos(Math.toRadians(it * 6.0 - 90.0)).toFloat() }
+private val SIN = FloatArray(60) { sin(Math.toRadians(it * 6.0 - 90.0)).toFloat() }
