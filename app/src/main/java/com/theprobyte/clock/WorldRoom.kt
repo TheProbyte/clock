@@ -13,33 +13,30 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
- * The world clock: your cities, each with its time, how far ahead or behind it is, and whether it's day
- * (a sun), dusk or dawn, or night (a moon) there. Hold one to move it or take it away; + adds one.
+ * The world clock: your cities, each a card with a little sky (the sun as high as it is there, or a moon
+ * and stars), its time, how far ahead or behind it is, and its day as a line (daylight and night, now on
+ * it). Hold one to move it or take it away; the dashed tile under them adds one.
  */
 class WorldRoom(home: HomeScreen) : Room(home) {
     override val title = "World clock"
-    override val plusSaid = "Add a city"
 
     override fun aside(): String {
         val zone = ZoneId.systemDefault()
-        val here = zone.id.substringAfterLast('/').replace('_', ' ')
+        val here = Cities.here(zone).name.ifEmpty { zone.id.substringAfterLast('/').replace('_', ' ') }
         return "$here " + Words.clock(ctx, System.currentTimeMillis())
     }
 
-    override fun plus(v: View) = host.push(CityScreen(host))
+    override fun create(v: View) = host.push(CityScreen(host))
 
     override fun build(into: LinearLayout) {
         val ids = ChimeApp.prefs(ctx).cities
         val cities = ids.mapNotNull { Cities.byId(it) }
         if (cities.isEmpty()) {
-            val mark = EmptyMark(ctx).apply { glyph = Glyphs.G.GLOBE }
-            into.addView(mark, Ui.lp(top = (12 * d).toInt()))
-            into.addView(Ui.text(ctx, "No cities yet", 17f, Fonts.bodyMedium, Retro.INK).apply { gravity = Gravity.CENTER }, Ui.lp(top = (8 * d).toInt()))
-            into.addView(Ui.text(ctx, "Tap + to add one", 14f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (2 * d).toInt(), bottom = (10 * d).toInt()))
-            mark.breathe()
+            ask(into, Glyphs.G.GLOBE, "No cities yet", "Tap the globe to add one")
             return
         }
         for ((i, c) in cities.withIndex()) into.addView(card(c, i, cities.size), Ui.lp(bottom = (10 * d).toInt()))
+        into.addView(AddTile(ctx, "Add a city") { create(it) }.apply { across = true; least = (58 * d).toInt() }, Ui.lp(bottom = (4 * d).toInt()))
     }
 
     private fun card(c: Cities.City, index: Int, count: Int): View {
@@ -47,29 +44,34 @@ class WorldRoom(home: HomeScreen) : Room(home) {
         val here = ZoneId.systemDefault()
         val there = ZoneId.of(c.zone)
         val light = Cities.light(c, now)
+        val box = Ui.vbox(ctx)
+        val tint = when (light) { Cities.Light.DAY -> Retro.MUSTARD; Cities.Light.DUSK -> Retro.ORANGE; Cities.Light.NIGHT -> Retro.TEAL }
+        box.background = Glass(24 * d, d).apply { glow = Retro.withAlpha(tint, 0.5f); glowX = 38 * d; glowY = 36 * d }
+        box.setPadding((14 * d).toInt(), (14 * d).toInt(), (18 * d).toInt(), (14 * d).toInt())
         val r = Ui.hbox(ctx)
         r.gravity = Gravity.CENTER_VERTICAL
-        val tint = when (light) { Cities.Light.DAY -> Retro.MUSTARD; Cities.Light.DUSK -> Retro.ORANGE; Cities.Light.NIGHT -> Retro.TEAL }
-        r.background = Glass(22 * d, d).apply { glow = Retro.withAlpha(tint, 0.6f); glowX = 34 * d; glowY = 38 * d }
-        r.setPadding((14 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
-        r.addView(GlyphView(ctx, if (light == Cities.Light.NIGHT) Glyphs.G.MOON else Glyphs.G.SUN, tint),
-            LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt()).apply { rightMargin = (12 * d).toInt() })
+        r.addView(SkyDot(ctx, c, now), LinearLayout.LayoutParams((50 * d).toInt(), (50 * d).toInt()).apply { rightMargin = (14 * d).toInt() })
         val col = Ui.vbox(ctx)
-        col.addView(Ui.text(ctx, c.name, 16f, Fonts.bodyMedium, Retro.INK).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        col.addView(Ui.text(ctx, c.name, 17f, Fonts.bodyMedium, Retro.INK).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
         val dayGap = ChronoUnit.DAYS.between(Instant.ofEpochMilli(now).atZone(here).toLocalDate(), Instant.ofEpochMilli(now).atZone(there).toLocalDate())
         val day = when (dayGap) { 1L -> " · tomorrow"; -1L -> " · yesterday"; else -> "" }
         col.addView(Ui.text(ctx, Cities.apart(now, there, here) + day, 13f, Fonts.body, Retro.DIM).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END },
-            Ui.lp(top = (1 * d).toInt()))
+            Ui.lp(top = (2 * d).toInt()))
         r.addView(col, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
         val t = Instant.ofEpochMilli(now).atZone(there)
         val h24 = Words.h24(ctx)
-        r.addView(Ui.text(ctx, Words.hm(t.hour, t.minute, h24, suffix = false), 30f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum" })
-        if (!h24) r.addView(Ui.text(ctx, Words.ampm(t.hour), 12f, Fonts.bodyMedium, Retro.DIM), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = (4 * d).toInt() })
-        r.contentDescription = "${c.name}, ${Words.hm(t.hour, t.minute, h24)}, ${Cities.apart(now, there, here)}$day, " +
+        val timeBox = Ui.hbox(ctx)
+        timeBox.gravity = Gravity.BOTTOM
+        timeBox.addView(Ui.text(ctx, Words.hm(t.hour, t.minute, h24, suffix = false), 34f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false })
+        if (!h24) timeBox.addView(Ui.text(ctx, Words.ampm(t.hour), 12f, Fonts.bodyMedium, Retro.DIM), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = (4 * d).toInt(); bottomMargin = (4 * d).toInt() })
+        r.addView(timeBox)
+        box.addView(r)
+        box.addView(DayLine(ctx, c, now), Ui.lp(top = (12 * d).toInt()))
+        box.contentDescription = "${c.name}, ${Words.hm(t.hour, t.minute, h24)}, ${Cities.apart(now, there, here)}$day, " +
             when (light) { Cities.Light.DAY -> "day"; Cities.Light.DUSK -> "dusk"; Cities.Light.NIGHT -> "night" }
-        r.isClickable = true
-        Hold.attach(r) { _, _ -> menu(r, c, index, count) }
-        return r
+        box.isClickable = true
+        Hold.attach(box) { _, _ -> menu(box, c, index, count) }
+        return box
     }
 
     private fun menu(anchor: View, c: Cities.City, i: Int, count: Int): Held {
@@ -149,7 +151,7 @@ class CityScreen(host: MainActivity) : Screen(host) {
         // Nearest the thumb: the best match last, so it sits just above the dock.
         val rows = found.take(80).reversed().map { c ->
             val t = Instant.ofEpochMilli(now).atZone(ZoneId.of(c.zone))
-            Ui.row(context, c.name, c.country + " · " + Words.hm(t.hour, t.minute, h24), Ui.text(context, "+", 22f, Fonts.body, Retro.DIM)) {
+            Ui.row(context, c.name, c.where + " · " + Words.hm(t.hour, t.minute, h24), Ui.text(context, "+", 22f, Fonts.body, Retro.DIM)) {
                 val prefs = ChimeApp.prefs(context)
                 prefs.cities = prefs.cities + c.id
                 host.hideKeyboard()
@@ -160,5 +162,113 @@ class CityScreen(host: MainActivity) : Screen(host) {
         }
         list.addView(SettingsUi.group(context, rows), Ui.lp(bottom = (8 * d).toInt()))
         page.scroll.post { page.scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+}
+
+/**
+ * A city's sky, in a circle: by day warm, the sun as high in it as it is there; at dusk or dawn the sun on
+ * the edge of it, orange going to brick; by night deep teal, a crescent moon and a few stars.
+ */
+@SuppressLint("ViewConstructor")
+class SkyDot(ctx: android.content.Context, private val c: Cities.City, private val at: Long) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val clip = android.graphics.Path()
+    private val moon = android.graphics.Path()
+    private val bite = android.graphics.Path()
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onDraw(cv: android.graphics.Canvas) {
+        val r = minOf(width, height) / 2f
+        val cx = width / 2f
+        val cy = height / 2f
+        val h = Cities.sunHeight(at, c.lat, c.lon).toFloat()
+        val (top, bottom) = when {
+            h > 6 -> Retro.blend(Retro.MUSTARD, Retro.INK, 0.25f) to Retro.ORANGE
+            h > -6 -> Retro.ORANGE to Retro.BRICK
+            else -> Retro.blend(Retro.TEAL, Retro.BG, 0.55f) to Retro.blend(Retro.TEAL, Retro.BG, 0.85f)
+        }
+        clip.reset()
+        clip.addCircle(cx, cy, r, android.graphics.Path.Direction.CW)
+        cv.save()
+        cv.clipPath(clip)
+        p.shader = android.graphics.LinearGradient(0f, cy - r, 0f, cy + r, Retro.withAlpha(top, 0.85f), Retro.withAlpha(bottom, 0.85f), android.graphics.Shader.TileMode.CLAMP)
+        cv.drawCircle(cx, cy, r, p)
+        p.shader = null
+        if (h > -6) {
+            // The sun: high in the circle at noon, half under its edge at sunset.
+            val k = (h / 60f).coerceIn(-0.1f, 1f)
+            val sy = cy + r * 0.85f - k * r * 1.2f
+            p.color = Retro.withAlpha(Retro.INK, 0.25f)
+            cv.drawCircle(cx, sy, r * 0.42f, p)
+            p.color = Retro.blend(Retro.INK, Retro.MUSTARD, 0.25f)
+            cv.drawCircle(cx, sy, r * 0.28f, p)
+            // The ground.
+            p.color = Retro.withAlpha(Retro.BG, 0.35f)
+            cv.drawRect(cx - r, cy + r * 0.62f, cx + r, cy + r, p)
+        } else {
+            p.color = Retro.withAlpha(Retro.INK, 0.85f)
+            moon.reset(); bite.reset()
+            moon.addCircle(cx + r * 0.08f, cy - r * 0.05f, r * 0.42f, android.graphics.Path.Direction.CW)
+            bite.addCircle(cx + r * 0.32f, cy - r * 0.22f, r * 0.36f, android.graphics.Path.Direction.CW)
+            moon.op(bite, android.graphics.Path.Op.DIFFERENCE)
+            cv.drawPath(moon, p)
+            p.color = Retro.withAlpha(Retro.INK, 0.6f)
+            cv.drawCircle(cx - r * 0.5f, cy - r * 0.4f, 1.3f * d, p)
+            cv.drawCircle(cx + r * 0.45f, cy + r * 0.42f, 1.1f * d, p)
+            cv.drawCircle(cx - r * 0.2f, cy + r * 0.55f, 1f * d, p)
+        }
+        cv.restore()
+    }
+}
+
+/**
+ * A city's day as a line, midnight to midnight there: daylight warm, night teal, now a bright dot; the
+ * sunrise and sunset times at its ends when there are any.
+ */
+@SuppressLint("ViewConstructor")
+class DayLine(ctx: android.content.Context, private val c: Cities.City, private val at: Long) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val words = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.body; fontFeatureSettings = "tnum" }
+    private val rf = android.graphics.RectF()
+    private val zone = ZoneId.of(c.zone)
+    private val t = Instant.ofEpochMilli(at).atZone(zone)
+    private val sun = Cities.sunTimes(t.toLocalDate(), c.lat, c.lon, zone)
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (26 * d).toInt())
+
+    override fun onDraw(cv: android.graphics.Canvas) {
+        val l = 2 * d
+        val r = width - 2 * d
+        val y = 6 * d
+        val hh = 6 * d
+        fun x(min: Float) = l + (r - l) * (min / 1440f).coerceIn(0f, 1f)
+        rf.set(l, y, r, y + hh)
+        val light = sun != null || Cities.sunHeight(at, c.lat, c.lon) > 0
+        p.color = Retro.withAlpha(if (sun == null && light) Retro.MUSTARD else Retro.TEAL, 0.35f)
+        cv.drawRoundRect(rf, hh / 2, hh / 2, p)
+        if (sun != null) {
+            p.color = Retro.withAlpha(Retro.MUSTARD, 0.7f)
+            rf.set(x(sun.first.toFloat()), y, x(sun.second.toFloat()), y + hh)
+            cv.drawRoundRect(rf, hh / 2, hh / 2, p)
+            words.textSize = 10.5f * d
+            words.color = Retro.DIM
+            words.textAlign = android.graphics.Paint.Align.LEFT
+            val h24 = Words.h24(context)
+            val rise = Words.hm(sun.first / 60 % 24, sun.first % 60, h24)
+            val set = Words.hm(sun.second / 60 % 24, sun.second % 60, h24)
+            cv.drawText(rise, x(sun.first.toFloat()).coerceAtMost(r - words.measureText(rise + set) - 16 * d), y + hh + 13 * d, words)
+            words.textAlign = android.graphics.Paint.Align.RIGHT
+            cv.drawText(set, x(sun.second.toFloat()).coerceAtLeast(l + words.measureText(rise + set) + 16 * d), y + hh + 13 * d, words)
+        }
+        val nx = x(t.hour * 60f + t.minute)
+        p.color = Retro.BG
+        cv.drawCircle(nx, y + hh / 2, 6.5f * d, p)
+        p.color = Retro.INK
+        cv.drawCircle(nx, y + hh / 2, 4.5f * d, p)
     }
 }
