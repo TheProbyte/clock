@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The ring of sound: two teal arcs, either side. -->
+    <path android:strokeColor="#3E9E94" android:strokeWidth="3.5" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M33,42 A24,24 0 0,0 33,66 M75,42 A24,24 0 0,1 75,66" />
+    <!-- The bell: mustard, its clapper below. -->
+    <path android:fillColor="#E8B53A" android:pathData="M54,33 C44,33 40,41 40,50 L40,62 L36,67 L72,67 L68,62 L68,50 C68,41 64,33 54,33 Z" />
+    <path android:fillColor="#F3E7D3" android:pathData="M48.5,71 A5.5,5.5 0 0,0 59.5,71 Z" />
+</vector>
