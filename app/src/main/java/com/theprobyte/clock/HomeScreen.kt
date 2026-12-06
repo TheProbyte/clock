@@ -529,10 +529,11 @@ class OnDot(ctx: Context, private var on: Boolean, private val onChange: (Boolea
 }
 
 /**
- * The day as a band, always 5 AM to 5 AM: the sun's path over it (as Pane's sun arc: dashed, lit up to now,
- * the sun where it is, a moon by night), worked out on the phone for where its time zone is; night shaded
- * from sunset to sunrise; now as a line; alarms of the next 24 hours as mustard pins with their times (one
- * before now rings tomorrow morning; a skipped one hollow), timers ending as teal dots.
+ * The day as a band, always 5 AM to 5 AM: the sun's path as one wave (as Pane's sun arc: dashed, solid up to
+ * now), over a faint horizon by day and just under it by night, worked out on the phone for where its time
+ * zone is; the sun where it is (or the moon by night); alarms of the next 24 hours as mustard dots on the
+ * horizon with their times under them (one before now rings tomorrow morning; a skipped one hollow), timers
+ * ending as teal dots.
  */
 @SuppressLint("ViewConstructor")
 class Band(ctx: Context) : View(ctx) {
@@ -541,15 +542,16 @@ class Band(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val under = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dayFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val nightFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.bodyMedium; fontFeatureSettings = "tnum" }
-    private val dash = android.graphics.DashPathEffect(floatArrayOf(3f * d, 4f * d), 0f)
-    private val rf = RectF()
-    private val path = android.graphics.Path()
-    private val lit = android.graphics.Path()
-    private val strip = android.graphics.Path()
+    private val dash = android.graphics.DashPathEffect(floatArrayOf(2.5f * d, 4.5f * d), 0f)
+    private val wave = android.graphics.Path()
+    private val gone = android.graphics.Path()
+    private val area = android.graphics.Path()
     private val moon = android.graphics.Path()
     private val bite = android.graphics.Path()
+    private val rf = RectF()
     private var now = 0L
     private var zone: ZoneId = ZoneId.systemDefault()
     private var startMs = 0L
@@ -560,7 +562,7 @@ class Band(ctx: Context) : View(ctx) {
     private val pins = ArrayList<Pair<Long, Boolean>>()   // where (folded into the day), skipped
     private val dots = ArrayList<Long>()
     private var h24 = true
-    private var underTop = -1f
+    private var shadedFor = -1f
 
     init { background = glass }
 
@@ -597,150 +599,162 @@ class Band(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (176 * d).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (184 * d).toInt())
 
     private val left get() = 18 * d
     private val right get() = width - 18 * d
     private fun x(t: Long): Float = left + (right - left) * ((t - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L))
 
+    private val horizon get() = 112 * d
+    private val sky get() = 66 * d
+    private val deep get() = 20 * d
+
+    /** Where the sun is at [t]: a hump over the horizon from sunrise to sunset, a shallow dip under it by night. */
+    private fun y(t: Long): Float {
+        if (!sun) return horizon
+        if (t in rise..set) return horizon - sky * kotlin.math.sin(Math.PI * (t - rise) / (set - rise).coerceAtLeast(1L)).toFloat()
+        val day = 24 * 3600_000L
+        val (a, b) = if (t < rise) (set - day) to rise else set to (rise + day)
+        return horizon + deep * kotlin.math.sin(Math.PI * (t - a) / (b - a).coerceAtLeast(1L)).toFloat()
+    }
+
+    /**
+     * The day as the sun goes: a dashed line over the band, crossing a faint horizon at sunrise and sunset,
+     * warm above it and cool below. The part of the day gone is drawn solid, with the sun (or, by night,
+     * the moon over a dim sun) at now. Alarms sit on the horizon as dots with their times under them;
+     * timers ending as small teal dots. A few hours along the bottom; sunrise and sunset where they happen.
+     */
     override fun onDraw(c: Canvas) {
         if (now == 0L) return
-        val horizon = 104 * d
-        val bottom = horizon + 34 * d
-        val sky = 62 * d
         val l = left
         val r = right
+        val hz = horizon
         val nowX = x(now)
+        val span = endMs - startMs
+        val steps = 96
 
-        // The sun's path: from sunrise to sunset, as high as the band allows at noon.
+        // The wave, and the light it holds: warm over the horizon, cool under it.
+        wave.reset(); gone.reset(); area.reset()
+        for (k in 0..steps) {
+            val t = startMs + span * k / steps
+            val px = x(t); val py = y(t)
+            if (k == 0) { wave.moveTo(px, py); area.moveTo(px, hz); area.lineTo(px, py) } else { wave.lineTo(px, py); area.lineTo(px, py) }
+            if (t <= now) { if (k == 0) gone.moveTo(px, py) else gone.lineTo(px, py) }
+        }
+        gone.lineTo(nowX, y(now))
+        area.lineTo(r, hz); area.close()
+        if (shadedFor != hz) {
+            shadedFor = hz
+            dayFill.shader = android.graphics.LinearGradient(0f, hz - sky, 0f, hz, Retro.withAlpha(Retro.MUSTARD, 0.22f), Retro.withAlpha(Retro.MUSTARD, 0.02f), android.graphics.Shader.TileMode.CLAMP)
+            nightFill.shader = android.graphics.LinearGradient(0f, hz, 0f, hz + deep, Retro.withAlpha(Retro.TEAL, 0.04f), Retro.withAlpha(Retro.TEAL, 0.24f), android.graphics.Shader.TileMode.CLAMP)
+        }
         if (sun) {
-            val x0 = x(rise)
-            val x1 = x(set)
-            val f = ((now - rise).toFloat() / (set - rise).coerceAtLeast(1L)).coerceIn(0f, 1f)
-            path.reset(); lit.reset()
-            val steps = 64
-            for (k in 0..steps) {
-                val t = k / steps.toFloat()
-                val px = x0 + (x1 - x0) * t
-                val py = horizon - sky * kotlin.math.sin(Math.PI * t).toFloat()
-                if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                if (t <= f) { if (k == 0) lit.moveTo(px, py) else lit.lineTo(px, py) }
-            }
-            line.pathEffect = dash
-            line.strokeWidth = 1.4f * d
-            line.color = Retro.withAlpha(Retro.INK, 0.3f)
-            c.drawPath(path, line)
-            line.pathEffect = null
-            if (now > rise) {
-                // The part of the day gone: lit, with a soft light under it down to the horizon.
-                val sx = x0 + (x1 - x0) * f
-                val sy = horizon - sky * kotlin.math.sin(Math.PI * f).toFloat()
-                lit.lineTo(sx, sy)
-                path.reset(); path.addPath(lit); path.lineTo(sx, horizon); path.lineTo(x0, horizon); path.close()
-                if (underTop != horizon - sky) {
-                    underTop = horizon - sky
-                    under.shader = android.graphics.LinearGradient(0f, horizon - sky, 0f, horizon,
-                        Retro.withAlpha(Retro.MUSTARD, 0.2f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
-                }
-                c.drawPath(path, under)
-                line.strokeWidth = 2.2f * d
-                line.color = Retro.withAlpha(Retro.MUSTARD, 0.85f)
-                c.drawPath(lit, line)
-            }
-            if (now in rise..set) {
-                val sx = x0 + (x1 - x0) * f
-                val sy = horizon - sky * kotlin.math.sin(Math.PI * f).toFloat()
-                glow.shader = android.graphics.RadialGradient(sx, sy, 22 * d, Retro.withAlpha(Retro.MUSTARD, 0.42f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawCircle(sx, sy, 22 * d, glow)
-                p.color = Retro.MUSTARD
-                c.drawCircle(sx, sy, 6.5f * d, p)
-            } else {
-                // Night: a crescent moon over now.
-                val my = horizon - 34 * d
-                moon.reset(); bite.reset()
-                moon.addCircle(nowX, my, 8 * d, android.graphics.Path.Direction.CW)
-                bite.addCircle(nowX + 4.5f * d, my - 3 * d, 7 * d, android.graphics.Path.Direction.CW)
-                moon.op(bite, android.graphics.Path.Op.DIFFERENCE)
-                p.color = Retro.withAlpha(Retro.INK, 0.8f)
-                c.drawPath(moon, p)
-            }
-            // Sunrise and sunset, in the band's top corners.
-            words.textSize = 11f * d
+            c.save(); c.clipRect(l, 0f, r, hz); c.drawPath(area, dayFill); c.restore()
+            c.save(); c.clipRect(l, hz, r, height.toFloat()); c.drawPath(area, nightFill); c.restore()
+        }
+        // The horizon.
+        p.color = Retro.withAlpha(Retro.INK, 0.14f)
+        c.drawRect(l, hz - 0.5f * d, r, hz + 0.5f * d, p)
+        // What's to come, dashed; what's gone, solid.
+        line.pathEffect = dash
+        line.strokeWidth = 1.5f * d
+        line.color = Retro.withAlpha(Retro.INK, 0.28f)
+        c.drawPath(wave, line)
+        line.pathEffect = null
+        line.strokeWidth = 2.4f * d
+        line.color = Retro.withAlpha(Retro.MUSTARD, 0.9f)
+        c.drawPath(gone, line)
+
+        // Now.
+        val ny = y(now)
+        if (!sun || now in rise..set) {
+            glow.shader = android.graphics.RadialGradient(nowX, ny, 26 * d, Retro.withAlpha(Retro.MUSTARD, 0.45f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(nowX, ny, 26 * d, glow)
+            p.color = Retro.MUSTARD
+            c.drawCircle(nowX, ny, 7 * d, p)
+        } else {
+            // The sun under the horizon, dim; the moon up over it.
+            p.color = Retro.withAlpha(Retro.MUSTARD, 0.55f)
+            c.drawCircle(nowX, ny, 4 * d, p)
+            val my = hz - 44 * d
+            glow.shader = android.graphics.RadialGradient(nowX, my, 22 * d, Retro.withAlpha(Retro.INK, 0.16f), Retro.withAlpha(Retro.INK, 0f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(nowX, my, 22 * d, glow)
+            moon.reset(); bite.reset()
+            moon.addCircle(nowX, my, 8 * d, android.graphics.Path.Direction.CW)
+            bite.addCircle(nowX + 4.5f * d, my - 3 * d, 7 * d, android.graphics.Path.Direction.CW)
+            moon.op(bite, android.graphics.Path.Op.DIFFERENCE)
+            p.color = Retro.withAlpha(Retro.INK, 0.85f)
+            c.drawPath(moon, p)
+            // A faint line down from the moon to where now is on the day.
+            p.color = Retro.withAlpha(Retro.INK, 0.1f)
+            c.drawRect(nowX - 0.5f * d, my + 12 * d, nowX + 0.5f * d, ny - 6 * d, p)
+        }
+
+        // Sunrise and sunset, where they happen: each beside its crossing, on the night side.
+        words.textSize = 11 * d
+        if (sun) {
             words.color = Retro.DIM
+            val upW = words.measureText(Words.clock(context, rise))
+            val downW = words.measureText(Words.clock(context, set))
             words.textAlign = Paint.Align.LEFT
-            c.drawText("Sunrise " + Words.clock(context, rise), l, 24 * d, words)
-            words.textAlign = Paint.Align.RIGHT
-            c.drawText("Sunset " + Words.clock(context, set), r, 24 * d, words)
+            val rx = (x(rise) - 6 * d - upW).coerceAtLeast(l)
+            c.drawText(Words.clock(context, rise), rx, hz - 7 * d, words)
+            words.textAlign = Paint.Align.LEFT
+            val sx = (x(set) + 6 * d).coerceAtMost(r - downW)
+            c.drawText(Words.clock(context, set), sx, hz - 7 * d, words)
+            words.textSize = 10 * d
+            words.color = Retro.FAINT
+            c.drawText("Sunrise", rx, hz - 21 * d, words)
+            c.drawText("Sunset", sx, hz - 21 * d, words)
         }
 
-        // The strip: the day, night shaded from sunset to sunrise.
-        rf.set(l, horizon, r, bottom)
-        strip.reset()
-        strip.addRoundRect(rf, 9 * d, 9 * d, android.graphics.Path.Direction.CW)
-        p.color = Retro.withAlpha(Retro.INK, 0.05f)
-        c.drawPath(strip, p)
-        c.save()
-        c.clipPath(strip)
-        p.color = Retro.withAlpha(Retro.TEAL, 0.2f)
-        if (sun) {
-            c.drawRect(l, horizon, x(rise), bottom, p)
-            c.drawRect(x(set), horizon, r, bottom, p)
-        }
-        // Hours: a short mark each, every 6th named under the strip.
-        val first = Instant.ofEpochMilli(startMs).atZone(zone)
-        for (i in 1..23) {
-            val h = first.plusHours(i.toLong())
-            val hx = x(h.toInstant().toEpochMilli())
-            val six = h.hour % 6 == 0
-            p.color = Retro.withAlpha(Retro.INK, if (six) 0.3f else 0.12f)
-            c.drawRect(hx - 0.5f * d, bottom - (if (six) 9 else 5) * d, hx + 0.5f * d, bottom, p)
-        }
-        c.restore()
+        // A few hours along the bottom.
         words.textSize = 10.5f * d
         words.textAlign = Paint.Align.CENTER
-        words.color = Retro.DIM
+        words.color = Retro.FAINT
+        val first = Instant.ofEpochMilli(startMs).atZone(zone)
         for (i in 1..23) {
             val h = first.plusHours(i.toLong())
             if (h.hour % 6 != 0) continue
             val hx = x(h.toInstant().toEpochMilli())
-            val label = if (h24) h.hour.toString().padStart(2, '0') else when (h.hour) { 0 -> "12 AM"; 12 -> "Noon"; else -> Words.hm(h.hour, 0, false).replace(":00", "") }
-            c.drawText(label, hx.coerceIn(l + words.measureText(label) / 2, r - words.measureText(label) / 2), bottom + 17 * d, words)
+            val label = if (h24) h.hour.toString().padStart(2, '0') + ":00" else when (h.hour) { 0 -> "Midnight"; 12 -> "Noon"; else -> Words.hm(h.hour, 0, false).replace(":00", "") }
+            c.drawText(label, hx, height - 12 * d, words)
+            p.color = Retro.withAlpha(Retro.INK, 0.12f)
+            c.drawRect(hx - 0.5f * d, hz + 3 * d, hx + 0.5f * d, hz + 7 * d, p)
         }
 
-        // Now: a line through the strip, up to the horizon.
-        p.color = Retro.INK
-        c.drawRoundRect(nowX - 1 * d, horizon - 6 * d, nowX + 1 * d, bottom + 4 * d, 1 * d, 1 * d, p)
-
         // Timers ending.
-        p.color = Retro.TEAL
-        for (t in dots) c.drawCircle(x(t), (horizon + bottom) / 2f, 4.5f * d, p)
+        for (t in dots) {
+            p.color = Retro.BG; c.drawCircle(x(t), hz, 5 * d, p)
+            p.color = Retro.TEAL; c.drawCircle(x(t), hz, 3.5f * d, p)
+        }
 
-        // Alarms: a pin in the strip, its time beside it (when that doesn't crowd the one before).
+        // Alarms: dots on the horizon, their times under them in a row of their own.
         words.textSize = 11.5f * d
-        words.textAlign = Paint.Align.LEFT
         var lastEnd = -1e9f
-        line.strokeWidth = 2.6f * d
         for ((t, skipped) in pins.sortedBy { it.first }) {
             val px = x(t)
+            p.color = Retro.BG
+            c.drawCircle(px, hz, 6.5f * d, p)
             if (skipped) {
-                line.strokeWidth = 1.6f * d
-                line.color = Retro.withAlpha(Retro.MUSTARD, 0.6f)
-                line.pathEffect = dash
-                c.drawLine(px, horizon + 6 * d, px, bottom - 6 * d, line)
-                line.pathEffect = null
-                line.strokeWidth = 2.6f * d
+                line.strokeWidth = 1.5f * d
+                line.color = Retro.withAlpha(Retro.MUSTARD, 0.7f)
+                c.drawCircle(px, hz, 4 * d, line)
                 continue
             }
-            line.color = Retro.MUSTARD
-            c.drawLine(px, horizon + 6 * d, px, bottom - 6 * d, line)
+            p.color = Retro.MUSTARD
+            c.drawCircle(px, hz, 4.5f * d, p)
             val label = Words.clock(context, t)
-            val w = words.measureText(label)
-            val lx = if (px + 6 * d + w < r - 4 * d) px + 6 * d else px - 6 * d - w
-            if (lx > lastEnd + 4 * d) {
-                words.color = Retro.INK
-                c.drawText(label, lx, (horizon + bottom) / 2f + 4 * d, words)
-                lastEnd = lx + w
-            }
+            val w = words.measureText(label) + 14 * d
+            val cx = px.coerceIn(l + w / 2, r - w / 2)
+            if (cx - w / 2 < lastEnd + 4 * d) continue
+            rf.set(cx - w / 2, hz + 16 * d, cx + w / 2, hz + 36 * d)
+            p.color = Retro.withAlpha(Retro.MUSTARD, 0.16f)
+            c.drawRoundRect(rf, 10 * d, 10 * d, p)
+            words.color = Retro.INK
+            words.textAlign = Paint.Align.CENTER
+            c.drawText(label, cx, hz + 30 * d, words)
+            lastEnd = cx + w / 2
         }
     }
 }
