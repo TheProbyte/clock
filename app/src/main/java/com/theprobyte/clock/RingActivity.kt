@@ -69,7 +69,7 @@ class RingActivity : Activity() {
             typeface = Fonts.bodyMedium
             gravity = Gravity.CENTER
             background = Lens(d, Retro.MUSTARD)
-            setTextColor(Lens.on(Retro.MUSTARD))
+            setTextColor(Retro.INK)
             Ui.pressable(this, 0.95f)
             setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); RingService.send(this@RingActivity, RingService.SNOOZE) }
         }
