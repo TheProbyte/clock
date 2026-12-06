@@ -15,17 +15,18 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The stopwatch: tap its face to start, tap again to pause. Under it the laps (the newest 4, sliding in
- * from the top; the fastest teal, the slowest brick once there are 3; tap for them all), then Lap or
- * Reset and Start or Pause, always in the same places, so nothing on the page moves as it starts and
- * stops. It carries on in the background, with a notification (Lap, Pause), and after a restart.
+ * The stopwatch: the laps at the top to read, the face low in thumb's reach, and the face is all you tap:
+ * once to start, again to pause. One small glass button fades in beside it: Lap while it runs, Reset
+ * while it's paused (the face winds back to 0, undone with the pill). Nothing else on the page moves.
+ * It carries on in the background, with a notification (Lap, Pause), and after a restart.
  */
 class StopwatchRoom(home: HomeScreen) : Room(home) {
     override val title = "Stopwatch"
     private var face: WatchFace? = null
     private var laps: LapsView? = null
-    private var side: LensButton? = null
-    private var main: LensButton? = null
+    private var side: LinearLayout? = null
+    private var sideGlyph: RoundButton? = null
+    private var sideWords: android.widget.TextView? = null
 
     private fun watch() = Store.stopwatch(ctx)
 
@@ -39,38 +40,39 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
         }
     }
 
-    /** Start or pause (the face, the button, Android's own). */
+    /** Start or pause (the face, Android's own). */
     private fun toggle() {
         val e = SystemClock.elapsedRealtime()
-        val was = watch().running
         Store.editStopwatch(ctx) { s -> if (s.running) s.pause(e) else s.start(e) }
-        face?.pulse(!was)
     }
 
     override fun create(v: View) = toggle()
 
-    override fun gone() { face = null; laps = null; side = null; main = null }
+    override fun gone() { face = null; laps = null; side = null; sideGlyph = null; sideWords = null }
 
     override fun build(into: LinearLayout) {
-        val f = WatchFace(ctx)
-        face = f
-        f.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); toggle() }
-        into.addView(f, Ui.lp(bottom = (10 * d).toInt()))
-
         val l = LapsView(ctx)
         laps = l
         l.setOnClickListener { allLaps() }
-        into.addView(l, Ui.lp(bottom = (12 * d).toInt()))
+        into.addView(l, Ui.lp(bottom = (8 * d).toInt()))
 
-        val row = Ui.hbox(ctx)
-        val sideB = Ui.button(ctx, "Lap", glyph = Glyphs.G.FLAG) { sidePressed() }
-        val mainB = Ui.button(ctx, "Start", filled = true) { toggle() }
-        mainB.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-        side = sideB
-        main = mainB
-        row.addView(sideB, LinearLayout.LayoutParams(0, (54 * d).toInt(), 1f))
-        row.addView(mainB, LinearLayout.LayoutParams(0, (54 * d).toInt(), 1f).apply { leftMargin = (10 * d).toInt() })
-        into.addView(row, Ui.lp(bottom = (4 * d).toInt()))
+        val stage = FrameLayout(ctx)
+        val f = WatchFace(ctx)
+        face = f
+        f.setOnClickListener { Buzz.buzz(it, Buzz.Kind.CONFIRM); toggle() }
+        stage.addView(f, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP))
+
+        // The small button: Lap while running, Reset while paused; faded away at 0.
+        val box = Ui.vbox(ctx)
+        box.gravity = Gravity.CENTER_HORIZONTAL
+        val b = RoundButton(ctx, Glyphs.G.FLAG) { sidePressed() }
+        b.size = 44
+        val w = Ui.text(ctx, "Lap", 11.5f, Fonts.bodyMedium, Retro.DIM).apply { gravity = Gravity.CENTER }
+        box.addView(b)
+        box.addView(w, Ui.lp(top = (3 * d).toInt()))
+        side = box; sideGlyph = b; sideWords = w
+        stage.addView(box, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.END).apply { rightMargin = (2 * d).toInt() })
+        into.addView(stage, Ui.lp(bottom = (2 * d).toInt()))
         update(false)
     }
 
@@ -80,34 +82,42 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
         val s = watch()
         face?.invalidate()
         laps?.set(s, animate)
-        val sideB = side ?: return
-        val mainB = main ?: return
-        val sideWords = if (!s.running && s.before > 0L) "Reset" else "Lap"
-        val sideGlyph = if (sideWords == "Reset") Glyphs.G.RESTORE else Glyphs.G.FLAG
-        val usable = s.running || s.before > 0L
-        retell(sideB, sideWords, animate) { sideB.glyph = sideGlyph }
-        sideB.isEnabled = usable
-        sideB.animate().setStartDelay(0).alpha(if (usable) 1f else 0.38f).setDuration(if (animate) 180L else 0L).start()
-        retell(mainB, if (s.running) "Pause" else if (s.before > 0L) "Go on" else "Start", animate) {}
-        mainB.contentDescription = mainB.text
-    }
-
-    /** New words fade through (no jump: the button keeps its place and size). */
-    private fun retell(b: LensButton, words: String, animate: Boolean, also: () -> Unit) {
-        if (b.text.toString() == words) return
-        if (!animate || !Motion.on) { b.text = words; also(); b.invalidate(); return }
-        b.animate().setStartDelay(0).scaleX(0.96f).scaleY(0.96f).setDuration(90L).withEndAction {
-            b.text = words; also(); b.invalidate()
-            b.animate().setStartDelay(0).scaleX(1f).scaleY(1f).setDuration(160L).start()
-        }.start()
+        val box = side ?: return
+        val b = sideGlyph ?: return
+        val w = sideWords ?: return
+        val shown = s.running || s.before > 0L
+        val reset = !s.running && s.before > 0L
+        val glyph = if (reset) Glyphs.G.RESTORE else Glyphs.G.FLAG
+        val words = if (reset) "Reset" else "Lap"
+        if (!animate || !Motion.on) {
+            b.glyph = glyph; w.text = words; b.contentDescription = words; b.invalidate()
+            Motion.put(box, shown)
+            box.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+            return
+        }
+        if (shown && box.visibility == View.VISIBLE && b.glyph != glyph && box.alpha > 0.5f) {
+            // Lap to Reset (or back): the button dips, changes and comes back.
+            box.animate().setStartDelay(0).alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(110L).withEndAction {
+                b.glyph = glyph; w.text = words; b.contentDescription = words; b.invalidate()
+                box.animate().setStartDelay(0).alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L).start()
+            }.start()
+            return
+        }
+        b.glyph = glyph; w.text = words; b.contentDescription = words; b.invalidate()
+        box.scaleX = 1f; box.scaleY = 1f
+        if (shown != (box.visibility == View.VISIBLE && box.alpha > 0.01f)) {
+            Motion.show(box, shown, lift = 8f)
+            if (!shown) box.postDelayed({ if (box.visibility == View.GONE) box.visibility = View.INVISIBLE }, 600L)
+        }
     }
 
     private fun sidePressed() {
         val s = watch()
         val e = SystemClock.elapsedRealtime()
-        if (s.running) Store.editStopwatch(ctx) { it.lap(e) }
+        if (s.running) { Store.editStopwatch(ctx) { it.lap(e) }; face?.lapped() }
         else if (s.before > 0L) {
             val kept = Stopwatch.fromJson(s.toJson())
+            face?.windBack(s.total(e))
             Store.editStopwatch(ctx) { it.reset() }
             host.undo.show("Stopwatch reset") { Store.editStopwatch(ctx) { w -> w.before = kept.before; w.laps.clear(); w.laps.addAll(kept.laps) } }
         }
@@ -155,81 +165,107 @@ class StopwatchRoom(home: HomeScreen) : Room(home) {
 }
 
 /**
- * The stopwatch's face, a button in itself: 60 ticks lighting round as the seconds go, a mustard tail
- * sweeping behind the second's dot, the minutes of the hour as a thin teal ring inside, the time big in
- * the middle (hundredths smaller) and this lap or what a tap does under it. A ring spreads out from the
- * middle when it starts or stops. Redrawn every frame only while it runs.
+ * The stopwatch's face, a button in itself, glass like every button: 60 ticks lighting round as the seconds
+ * go, a mustard tail sweeping behind the second's dot, the minutes of the hour as a thin teal ring inside,
+ * the time big in the middle (hundredths smaller) and this lap or what a tap does under it. Starting and
+ * pausing fade its light in and out (`live`); nothing pops. Reset winds it back to 0 (`windBack`): the
+ * hand runs backwards, the ticks go out and the time counts down. Redrawn every frame only while it runs
+ * or something on it is still moving.
  */
 @SuppressLint("ViewConstructor")
 class WatchFace(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val tail = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val tail = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val well = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val warm = Paint(Paint.ANTI_ALIAS_FLAG)
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT; fontFeatureSettings = "tnum" }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bodyMedium; fontFeatureSettings = "tnum" }
     private val rf = RectF()
     private var sweep: SweepGradient? = null
-    private var sweepFor = 0f
+    private var shadedFor = 0f
     private val turn = android.graphics.Matrix()
-    private val wave = Motion.settle(1f)
-    private var waveRun: Motion.Runner? = null
-    private var waveStart = true
+    /** How lit the face is: 1 while running, fading as it pauses. */
+    private val live = Motion.text(0f)
+    /** Winding back: from 1 (where it was) to 0, while [from] is what it showed. */
+    private val wind = Motion.text(0f)
+    private var from = 0L
+    /** A soft flash of the second's dot on a lap. */
+    private val flash = Motion.settle(0f)
+    private val clock = Motion.Clock()
+    private var first = true
 
     init {
         contentDescription = "Stopwatch. Tap to start or pause"
-        Ui.pressable(this, 0.97f)
+        Ui.pressable(this, 0.98f)
     }
 
-    /** The ring that spreads out as it starts ([starting]) or stops. */
-    fun pulse(starting: Boolean) {
-        waveStart = starting
-        waveRun?.cancel()
+    /** Reset: the face shows [total] winding back to 0. */
+    fun windBack(total: Long) {
+        if (!Motion.on || total <= 0L) return
+        from = total
+        wind.snap(1f)
+        wind.to(0f)
+        clock.rest()
+        invalidate()
+    }
+
+    fun lapped() {
         if (!Motion.on) return
-        wave.snap(0f)
-        wave.to(1f)
-        waveRun = Motion.run(this, wave, { invalidate() })
+        flash.snap(1f); flash.to(0f); clock.rest(); invalidate()
     }
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, minOf(width, (300 * d).toInt()))
+        setMeasuredDimension(width, minOf(width, (310 * d).toInt()))
     }
 
     override fun onDraw(c: Canvas) {
         val s = Store.stopwatch(context)
         val e = SystemClock.elapsedRealtime()
-        val total = s.total(e)
+        // The springs, stepped here: live follows running, wind and flash settle.
+        if (first) { first = false; live.snap(if (s.running) 1f else 0f) }
+        live.to(if (s.running) 1f else 0f)
+        val dt = clock.dt(); val nowMs = clock.nowMs
+        if (!Motion.on) { live.snap(live.target); wind.snap(wind.target); flash.snap(flash.target) }
+        val moving = live.step(dt, nowMs) or wind.step(dt, nowMs) or flash.step(dt, nowMs)
+        val winding = wind.value > 0.0005f && from > 0L
+        val k = wind.value.coerceIn(0f, 1f)
+        val total = if (winding) (from * k).toLong() else s.total(e)
+        val lv = if (winding) k else live.value.coerceIn(0f, 1f)
+        // While winding, the hand runs back at most once round plus its seconds, then home.
+        val sec = if (winding) {
+            val p0 = (from % 60_000L) / 1000f + if (from >= 60_000L) 60f else 0f
+            (p0 * k) % 60f
+        } else (total % 60_000L) / 1000f
         val cx = width / 2f
         val cy = height / 2f
-        val r = minOf(width, height) / 2f - 12 * d
-        val sec = (total % 60_000L) / 1000f
+        val r = minOf(width, height) / 2f - 14 * d
+        val inner = r - 22 * d
 
-        // A soft well behind it all, a shade lighter while it runs.
-        well.color = Retro.withAlpha(Retro.INK, if (s.running) 0.05f else 0.035f)
-        c.drawCircle(cx, cy, r - 22 * d, well)
-
-        // The spreading ring from a start or stop.
-        val k = wave.value
-        if (k < 1f) {
-            ring.strokeWidth = 2f * d
-            ring.color = Retro.withAlpha(if (waveStart) Retro.MUSTARD else Retro.INK, 0.5f * (1f - k))
-            c.drawCircle(cx, cy, (r - 22 * d) * (0.55f + 0.45f * k), ring)
+        // The glass: a disc a shade lighter at the top, a light rim along its upper edge, warming while it runs.
+        if (shadedFor != r) {
+            shadedFor = r
+            disc.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.075f), Retro.withAlpha(Retro.INK, 0.025f), android.graphics.Shader.TileMode.CLAMP)
+            rim.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.22f), Retro.withAlpha(Retro.INK, 0f), android.graphics.Shader.TileMode.CLAMP)
+            warm.shader = android.graphics.RadialGradient(cx, cy, inner, Retro.withAlpha(Retro.MUSTARD, 0f), Retro.withAlpha(Retro.MUSTARD, 0.14f), android.graphics.Shader.TileMode.CLAMP)
+            sweep = SweepGradient(cx, cy, intArrayOf(Retro.withAlpha(Retro.MUSTARD, 0f), Retro.withAlpha(Retro.MUSTARD, 0f), Retro.withAlpha(Retro.MUSTARD, 0.38f)), floatArrayOf(0f, 0.75f, 1f))
         }
+        c.drawCircle(cx, cy, inner, disc)
+        if (lv > 0.01f) { warm.alpha = (255 * lv).toInt(); c.drawCircle(cx, cy, inner, warm) }
+        rim.strokeWidth = 1.2f * d
+        c.drawCircle(cx, cy, inner, rim)
 
-        // The tail sweeping behind the second's dot (a quarter of the way round, fading).
-        if (total > 0) {
-            if (sweep == null || sweepFor != r) {
-                sweepFor = r
-                sweep = SweepGradient(cx, cy, intArrayOf(Retro.withAlpha(Retro.MUSTARD, 0f), Retro.withAlpha(Retro.MUSTARD, 0f), Retro.withAlpha(Retro.MUSTARD, 0.38f)),
-                    floatArrayOf(0f, 0.75f, 1f))
-            }
+        // The tail sweeping behind the second's dot, fading in as it starts.
+        if (total > 0 && lv > 0.01f) {
             turn.setRotate(sec * 6f - 90f, cx, cy)
             sweep!!.setLocalMatrix(turn)
             tail.shader = sweep
+            tail.alpha = (255 * lv).toInt()
             tail.strokeWidth = 14 * d
             rf.set(cx - (r - 8 * d), cy - (r - 8 * d), cx + (r - 8 * d), cy + (r - 8 * d))
             c.drawArc(rf, sec * 6f - 90f - 90f, 90f, false, tail)
@@ -240,34 +276,35 @@ class WatchFace(ctx: Context) : View(ctx) {
             val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
             val long = i % 5 == 0
             val lit = total > 0 && i <= sec.toInt()
-            tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, if (long) 0.95f else 0.7f) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
+            tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
             tick.strokeWidth = (if (long) 2.4f else 1.6f) * d
             val r1 = r - (if (long) 16 else 10) * d
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r, cy + sa * r, tick)
         }
 
-        // The minutes of this hour, a thin teal ring inside.
-        val minutes = ((total % 3_600_000L) / 60_000f)
+        // The minutes of this hour: a thin teal ring that grows from nothing (and fades in with it).
+        val minutes = (total % 3_600_000L) / 60_000f
         val ir = r - 30 * d
-        ring.strokeWidth = 3f * d
-        ring.color = Retro.withAlpha(Retro.INK, 0.06f)
-        c.drawCircle(cx, cy, ir, ring)
-        if (minutes > 0f) {
-            ring.color = Retro.withAlpha(Retro.TEAL, 0.85f)
+        val deg = minutes / 60f * 360f
+        if (deg > 0.3f) {
+            ring.strokeWidth = 3f * d
+            ring.strokeCap = Paint.Cap.BUTT
+            ring.color = Retro.withAlpha(Retro.TEAL, 0.75f * (deg / 8f).coerceAtMost(1f) * (0.5f + 0.5f * lv))
             rf.set(cx - ir, cy - ir, cx + ir, cy + ir)
-            c.drawArc(rf, -90f, minutes / 60f * 360f, false, ring)
+            c.drawArc(rf, -90f, deg, false, ring)
         }
 
         if (total > 0) {
             val a = Math.toRadians(sec * 6.0 - 90.0)
             val dx = cx + cos(a).toFloat() * (r + 1 * d)
             val dy = cy + sin(a).toFloat() * (r + 1 * d)
-            // A soft light round it: three rings of the accent, fainter outwards.
-            glow.color = Retro.withAlpha(Retro.MUSTARD, 0.1f)
-            c.drawCircle(dx, dy, 14 * d, glow)
-            glow.color = Retro.withAlpha(Retro.MUSTARD, 0.16f)
+            val fl = flash.value.coerceIn(0f, 1f)
+            // A soft light round it, brighter while running and on a lap.
+            glow.color = Retro.withAlpha(Retro.MUSTARD, (0.1f + 0.12f * fl) * lv)
+            c.drawCircle(dx, dy, (14 + 8 * fl) * d, glow)
+            glow.color = Retro.withAlpha(Retro.MUSTARD, 0.16f * lv)
             c.drawCircle(dx, dy, 10 * d, glow)
-            dot.color = Retro.MUSTARD
+            dot.color = Retro.blend(Retro.withAlpha(Retro.INK, 0.6f), Retro.MUSTARD, 0.35f + 0.65f * lv)
             c.drawCircle(dx, dy, 5.5f * d, dot)
         }
 
@@ -293,14 +330,15 @@ class WatchFace(ctx: Context) : View(ctx) {
 
         small.textSize = 13 * d
         val under = when {
+            winding -> "Back to 0"
             s.laps.isNotEmpty() -> "Lap ${s.laps.size + 1} · " + StopwatchRoom.hundredths(total - s.laps.last())
             total == 0L -> "Tap to start"
             s.running -> "Tap to pause"
             else -> "Paused · tap to go on"
         }
-        small.color = if (total == 0L) Retro.MUSTARD else Retro.DIM
+        small.color = if (total == 0L && !winding) Retro.MUSTARD else Retro.DIM
         c.drawText(under, cx, base + 30 * d, small)
-        if (s.running && isShown) postInvalidateOnAnimation()
+        if ((s.running || moving) && isShown) postInvalidateOnAnimation() else clock.rest()
     }
 }
 
@@ -321,13 +359,24 @@ class LapsView(ctx: Context) : View(ctx) {
     private val slide = Motion.sheet(0f)
     private var run: Motion.Runner? = null
 
+    private val glass = Glass(22 * d, d)
+    /** The panel's glass fades in with the first lap and out on reset (the place is kept either way). */
+    private val shown = Motion.text(0f)
+    private var shownRun: Motion.Runner? = null
+
     init {
-        background = Glass(22 * d, d)
         isClickable = true
         Ui.pressable(this, 0.98f)
     }
 
     fun set(s: Stopwatch, animate: Boolean) {
+        val want = if (s.laps.isEmpty()) 0f else 1f
+        if (shown.target != want) {
+            shownRun?.cancel()
+            shown.to(want)
+            if (!animate || !Motion.on) { shown.snap(want); invalidate() }
+            else shownRun = Motion.run(this, shown, { invalidate() })
+        }
         val added = s.laps.size == laps.size + 1 && laps.isNotEmpty() || (laps.isEmpty() && s.laps.size == 1)
         laps = s.laps.toList()
         splits = s.splits()
@@ -346,14 +395,14 @@ class LapsView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val padX = 18 * d
         val top = 8 * d
-        if (laps.isEmpty()) {
-            words.typeface = Fonts.body
-            words.textSize = 14 * d
-            words.textAlign = Paint.Align.CENTER
-            words.color = Retro.FAINT
-            c.drawText("Laps show here", width / 2f, height / 2f + 5 * d, words)
-            return
+        // The glass, drawn here so it can fade as a whole.
+        val g = shown.value.coerceIn(0f, 1f)
+        if (g > 0.01f) {
+            glass.setBounds(0, 0, width, height)
+            if (g < 0.99f) { c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * g).toInt()); glass.draw(c); c.restore() }
+            else glass.draw(c)
         }
+        if (laps.isEmpty()) return
         val k0 = slide.value
         c.save()
         c.clipRect(0f, top, width.toFloat(), height - top)
