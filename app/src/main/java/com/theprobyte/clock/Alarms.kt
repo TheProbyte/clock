@@ -55,10 +55,17 @@ object Timers {
     fun now() = SystemClock.elapsedRealtime()
     fun wall() = System.currentTimeMillis()
 
-    /** A new timer for [seconds], started at once; it joins the presets. */
-    fun start(ctx: Context, seconds: Int, label: String = ""): Timer {
+    /**
+     * The timer on the timers room's big dial (0: none; the dial is free to set a new one). Every other timer
+     * is a bar above it. Memory only: after a restart they're all bars.
+     */
+    @Volatile var onDial = 0L
+
+    /** A new timer for [seconds], started at once; it joins the presets. [dial]: it runs on the big dial. */
+    fun start(ctx: Context, seconds: Int, label: String = "", dial: Boolean = false): Timer {
         val t = Timer(Store.newId(ctx), label, seconds * 1000L)
         t.start(now(), wall())
+        if (dial) onDial = t.id
         Store.editTimers(ctx, "timer") { it.add(t) }
         ChimeApp.prefs(ctx).used(seconds)
         return t
@@ -75,6 +82,8 @@ object Timers {
 
     fun reset(ctx: Context, id: Long) {
         if (Ringing.timers.any { it.timerId == id }) { RingService.send(ctx, RingService.STOP); return }
+        // One that's done (its ringing already over) goes, as every timer does once it has rung.
+        if (Store.timer(ctx, id)?.ringing == true) { remove(ctx, id); return }
         Store.editTimers(ctx, "timer reset") { l -> l.firstOrNull { it.id == id }?.reset() }
     }
 

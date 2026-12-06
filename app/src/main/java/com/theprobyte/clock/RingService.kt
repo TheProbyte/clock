@@ -155,11 +155,12 @@ class RingService : Service() {
 
     private val timeout = Runnable { stopAll(missed = true) }
 
-    /** Stop: everything ringing stops. A timer goes back to its length, ready to start again. */
+    /** Stop: everything ringing stops. A timer that rang is done with, and goes. */
     private fun stopAll(missed: Boolean) {
         if (missed) for (r in Ringing.current) Notify.missed(this, r)
         val timerIds = Ringing.timers.map { it.timerId }
-        if (timerIds.isNotEmpty()) Store.editTimers(this, "timer stopped") { l -> for (t in l) if (t.id in timerIds) t.reset() }
+        // A timer that has rung is done with: it goes (stopped, or left to ring out).
+        if (timerIds.isNotEmpty()) Store.editTimers(this, "timer done") { l -> l.removeAll { it.id in timerIds } }
         Ringing.current.clear()
         finish()
     }
