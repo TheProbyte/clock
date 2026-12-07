@@ -70,6 +70,12 @@ class CitiesTest {
         assertEquals(null, Cities.sunTimes(java.time.LocalDate.of(2025, 12, 21), 69.65, 18.96, ZoneId.of("Europe/Oslo")))
     }
 
+    @Test fun californiaFindsItsCities() {
+        assertEquals("Fresno", Cities.find("fresno ca").first().name)
+        val ca = Cities.find("california").map { it.name }
+        assertTrue(ca.containsAll(listOf("Fresno", "Los Angeles", "San Francisco", "Sacramento", "San Diego")))
+    }
+
     @Test fun yourCityCountsOnlyOnTheSameClock() {
         val ms = java.time.ZonedDateTime.of(2026, 7, 1, 12, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
         // Indiana and New York keep the same clock all year; Phoenix doesn't change it, so it's not New York's.
