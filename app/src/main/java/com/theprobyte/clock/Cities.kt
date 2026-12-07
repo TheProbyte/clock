@@ -218,6 +218,26 @@ object Cities {
     }
 
     /**
+     * Your city, as you picked it (Settings › Days and hours › Your city), while the phone's clock is on its
+     * time (away somewhere else, it's [here] again); otherwise the city of the phone's time zone.
+     */
+    fun home(ctx: android.content.Context, zone: ZoneId = ZoneId.systemDefault(), ms: Long = System.currentTimeMillis()): City {
+        val picked = byId(ChimeApp.prefs(ctx).homeCity)
+        if (picked != null && sameClock(ZoneId.of(picked.zone), zone, ms)) return picked
+        return here(zone, ms)
+    }
+
+    /** Whether two zones show the same time at [ms] (and a day either side, so a clock change apart doesn't count). */
+    fun sameClock(a: ZoneId, b: ZoneId, ms: Long): Boolean {
+        if (a == b) return true
+        val day = 24 * 3600_000L
+        return listOf(ms - day * 120, ms, ms + day * 120).all {
+            val i = Instant.ofEpochMilli(it)
+            a.rules.getOffset(i) == b.rules.getOffset(i)
+        }
+    }
+
+    /**
      * Where the phone is, near enough for the sun: a bundled city in the phone's time zone (the one the zone
      * is named after first), or, for a zone with none, a place on its offset's meridian. Nothing is asked for.
      */

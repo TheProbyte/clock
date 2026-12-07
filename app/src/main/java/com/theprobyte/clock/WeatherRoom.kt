@@ -136,7 +136,8 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         }
         facts.add(ago(f.got).replaceFirstChar { it.uppercase() } to "Asked")
         val rows = ArrayList<MenuPop.Row>()
-        if (!Weather.located(ctx)) rows.add(MenuPop.Row("Use where you are", Glyphs.G.PIN) {
+        rows.add(MenuPop.Row("Your city", Glyphs.G.GLOBE) { host.push(CityScreen(host, pick = true)) })
+        if (!Weather.located(ctx) && ChimeApp.prefs(ctx).homeCity.isEmpty()) rows.add(MenuPop.Row("Use where you are", Glyphs.G.PIN) {
             host.ask(Manifest.permission.ACCESS_COARSE_LOCATION) { ok -> if (ok) { ChimeApp.prefs(ctx).weatherAt = 0L; ask(true) }; home.refresh() }
         })
         val header = Facts.view(ctx, "${n.temp}° · " + Weather.words(n.code, n.day), Weather.placeName(ctx), facts)

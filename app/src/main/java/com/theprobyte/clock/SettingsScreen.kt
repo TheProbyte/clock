@@ -40,6 +40,7 @@ object SettingsIndex {
         Entry(SettingsPage.RINGING, "songs", "Your Spotify songs", "spotify song music link name saved add forget"),
         Entry(SettingsPage.TIME, "week", "Week starts on", "week start monday sunday saturday first day"),
         Entry(SettingsPage.TIME, "hours", "24-hour time", "24 hour 12 am pm clock time format"),
+        Entry(SettingsPage.TIME, "city", "Your city", "city home town where live location place sun sunrise sunset weather"),
         Entry(SettingsPage.SURE, "notify", "Notifications", "notifications permission ringing screen allow"),
         Entry(SettingsPage.SURE, "full", "Ringing screen over the lock screen", "full screen lock screen ringing permission allow"),
         Entry(SettingsPage.SURE, "battery", "Battery", "battery optimisation optimization doze restricted background"),
@@ -475,6 +476,8 @@ class SettingsPageScreen(host: MainActivity, private val which: SettingsPage, pr
         group(
             keep("week", padded(Ui.pillsRow(context, "Week starts on", listOf("As the phone", "Monday", "Sunday", "Saturday"), starts.indexOf(prefs.weekStart).coerceAtLeast(0)) { i -> prefs.weekStart = starts[i] })),
             keep("hours", padded(Ui.pillsRow(context, "Hours", listOf("As the phone", "12-hour", "24-hour"), prefs.hours.coerceIn(0, 2)) { i -> prefs.hours = i; Notify.refresh(context) })),
+            keep("city", SettingsUi.link(context, "Your city", Cities.home(context).name +
+                if (prefs.homeCity.isEmpty()) " · from the phone's time zone" else "") { host.push(CityScreen(host, pick = true)) }),
         )
         list.addView(note("Now it's ${Words.clock(context, System.currentTimeMillis())}, and the week starts on ${Words.dayName(Words.weekStart(context))}."), Ui.lp())
     }

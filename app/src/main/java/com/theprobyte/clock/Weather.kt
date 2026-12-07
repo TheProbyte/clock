@@ -108,8 +108,15 @@ object Weather {
 
     fun located(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    /** The phone's rough location (named after the nearest bundled city), or the city of its time zone. */
+    /**
+     * Your city, if you picked one (and the phone's clock is on its time); else the phone's rough location
+     * (named after the nearest bundled city), once allowed; else the city of its time zone.
+     */
     fun place(ctx: Context): Place {
+        val zone = java.time.ZoneId.systemDefault()
+        Cities.byId(ChimeApp.prefs(ctx).homeCity)?.let { c ->
+            if (Cities.sameClock(java.time.ZoneId.of(c.zone), zone, System.currentTimeMillis())) return Place(c.name, c.lat, c.lon, false)
+        }
         if (located(ctx)) try {
             val lm = ctx.getSystemService(LocationManager::class.java)
             var best: android.location.Location? = null
@@ -123,7 +130,7 @@ object Weather {
                 return Place(name, best.latitude, best.longitude, true)
             }
         } catch (e: SecurityException) { }
-        val c = Cities.here(java.time.ZoneId.systemDefault())
+        val c = Cities.here(zone)
         return Place(c.name, c.lat, c.lon, false)
     }
 

@@ -22,7 +22,7 @@ class WorldRoom(home: HomeScreen) : Room(home) {
 
     override fun aside(): String {
         val zone = ZoneId.systemDefault()
-        val here = Cities.here(zone).name.ifEmpty { zone.id.substringAfterLast('/').replace('_', ' ') }
+        val here = Cities.home(ctx, zone).name.ifEmpty { zone.id.substringAfterLast('/').replace('_', ' ') }
         return "$here " + Words.clock(ctx, System.currentTimeMillis())
     }
 
@@ -128,7 +128,7 @@ class WorldRoom(home: HomeScreen) : Room(home) {
 
 /** Adding a city: every bundled city, found by typing in the dock (name, country or zone). */
 @SuppressLint("ViewConstructor")
-class CityScreen(host: MainActivity) : Screen(host) {
+class CityScreen(host: MainActivity, private val pick: Boolean = false) : Screen(host) {
     private val d = resources.displayMetrics.density
     private val page = Page(context, bottomAlign = true)
     private val list = Ui.vbox(context)
@@ -136,7 +136,9 @@ class CityScreen(host: MainActivity) : Screen(host) {
 
     init {
         page.content.setPadding((14 * d).toInt(), (28 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
-        page.content.addView(Ui.title(context, "Add a city", 30f), Ui.lp(bottom = (14 * d).toInt()))
+        page.content.addView(Ui.title(context, if (pick) "Your city" else "Add a city", 30f), Ui.lp(bottom = ((if (pick) 4 else 14) * d).toInt()))
+        if (pick) page.content.addView(Ui.text(context, "For the sun on the next 24 hours and the weather. Not there? Pick the nearest.", 13.5f, Fonts.body, Retro.DIM),
+            Ui.lp(bottom = (14 * d).toInt()))
         page.content.addView(list, Ui.lp())
         val bar = Ui.hbox(context)
         bar.gravity = Gravity.CENTER_VERTICAL
@@ -169,14 +171,32 @@ class CityScreen(host: MainActivity) : Screen(host) {
     private fun build() {
         list.removeAllViews()
         val q = search.text.toString().trim()
-        val mine = ChimeApp.prefs(context).cities.toSet()
-        val found = Cities.find(q).filter { it.id !in mine }
+        val prefs = ChimeApp.prefs(context)
+        val mine = if (pick) emptySet() else prefs.cities.toSet()
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        var found = Cities.find(q).filter { it.id !in mine }
+        // Picking your own before typing: only the cities on the phone's clock.
+        if (pick && q.isEmpty()) found = found.filter { Cities.sameClock(ZoneId.of(it.zone), zone, now) }
         if (found.isEmpty()) {
             list.addView(Ui.text(context, "No city called “$q” here. Try the country, or a nearby city", 15f, Fonts.body, Retro.DIM), Ui.lp(bottom = (12 * d).toInt()))
             return
         }
-        val now = System.currentTimeMillis()
         val h24 = Words.h24(context)
+        if (pick) {
+            // Nearest the thumb: the best match last, so it sits just above the dock.
+            val rows = ArrayList<View>()
+            if (prefs.homeCity.isNotEmpty() && q.isEmpty()) rows.add(Ui.row(context, "As the phone's time zone", Cities.here(zone, now).name, null) { choose(null) })
+            for (c in found.take(80).reversed()) {
+                val t = Instant.ofEpochMilli(now).atZone(ZoneId.of(c.zone))
+                val on = c.id == prefs.homeCity
+                rows.add(Ui.row(context, c.name, c.where + " · " + Words.hm(t.hour, t.minute, h24),
+                    if (on) GlyphView(context, Glyphs.G.CHECK, Retro.MUSTARD).apply { layoutParams = LinearLayout.LayoutParams((22 * d).toInt(), (22 * d).toInt()) } else null) { choose(c) })
+            }
+            list.addView(SettingsUi.group(context, rows), Ui.lp(bottom = (8 * d).toInt()))
+            page.scroll.post { page.scroll.fullScroll(View.FOCUS_DOWN) }
+            return
+        }
         // Nearest the thumb: the best match last, so it sits just above the dock.
         val rows = found.take(80).reversed().map { c ->
             val t = Instant.ofEpochMilli(now).atZone(ZoneId.of(c.zone))
@@ -191,6 +211,24 @@ class CityScreen(host: MainActivity) : Screen(host) {
         }
         list.addView(SettingsUi.group(context, rows), Ui.lp(bottom = (8 * d).toInt()))
         page.scroll.post { page.scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** Your city picked ([c]), or back to the phone's time zone's: the weather asks again for it. */
+    private fun choose(c: Cities.City?) {
+        val prefs = ChimeApp.prefs(context)
+        prefs.homeCity = c?.id ?: ""
+        prefs.weatherAt = 0L
+        prefs.weatherPlace = ""
+        Buzz.buzz(this, Buzz.Kind.CONFIRM)
+        host.hideKeyboard()
+        host.pop()
+        host.home()?.refresh()
+        val now = System.currentTimeMillis()
+        host.note(when {
+            c == null -> "Back to " + Cities.here(ZoneId.systemDefault(), now).name
+            Cities.sameClock(ZoneId.of(c.zone), ZoneId.systemDefault(), now) -> "Chime knows you're in ${c.name}"
+            else -> "${c.name} kept for when the phone's on its time"
+        })
     }
 }
 

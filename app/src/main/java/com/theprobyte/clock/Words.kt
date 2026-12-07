@@ -116,7 +116,7 @@ object Help {
         "Tap the stopwatch" to "Starts it and pauses it. Lap and Reset fade in beside it",
         "Hold the stopwatch" to "Its laps: fastest, slowest and the average; copy the times",
         "Swipe the weather up" to "A sun rises from the bottom; let go once it glows to ask again",
-        "Tap the weather" to "Now: feels like, wind, damp, today's rain and light. Tap an hour or a day for its own",
+        "Tap the weather" to "Now: feels like, wind, damp, today's rain and light, and Your city. Tap an hour or a day for its own",
         "Tap a city" to "Its date, sunrise and sunset; move it up or down, or take it away",
     )
 }

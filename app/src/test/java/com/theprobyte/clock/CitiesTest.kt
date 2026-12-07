@@ -1,6 +1,7 @@
 package com.theprobyte.clock
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -67,5 +68,14 @@ class CitiesTest {
         assertTrue("set $ws", ws in 318 + 720..328 + 720)
         // Tromsø in midwinter: no sunrise at all.
         assertEquals(null, Cities.sunTimes(java.time.LocalDate.of(2025, 12, 21), 69.65, 18.96, ZoneId.of("Europe/Oslo")))
+    }
+
+    @Test fun yourCityCountsOnlyOnTheSameClock() {
+        val ms = java.time.ZonedDateTime.of(2026, 7, 1, 12, 0, 0, 0, ZoneId.of("UTC")).toInstant().toEpochMilli()
+        // Indiana and New York keep the same clock all year; Phoenix doesn't change it, so it's not New York's.
+        assertTrue(Cities.sameClock(ZoneId.of("America/Indiana/Indianapolis"), ZoneId.of("America/New_York"), ms))
+        assertFalse(Cities.sameClock(ZoneId.of("America/Phoenix"), ZoneId.of("America/Denver"), ms))
+        assertFalse(Cities.sameClock(ZoneId.of("Europe/London"), ZoneId.of("America/New_York"), ms))
+        assertTrue(Cities.sameClock(ZoneId.of("Europe/Paris"), ZoneId.of("Europe/Paris"), ms))
     }
 }

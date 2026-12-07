@@ -91,6 +91,7 @@ object DebugHooks {
             "timer_lift" -> { Timers.onDial = 10L; val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoLift(0.5f) }, 1400) }
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }
+            "your_city" -> { home(a, 0); a.push(CityScreen(a, pick = true), slide = false) }
             "cities" -> { home(a, 4); val c = CityScreen(a); a.push(c, slide = false); c.postDelayed({ c.demoSearch("indiana") }, 400) }
             "timer_new" -> { val h = home(a, 3); h.postDelayed({ TimerSheet.open(a, h) { _, _ -> } }, 500) }
             "editor" -> { home(a, 0); a.push(EditorScreen(a, 1L), slide = false) }

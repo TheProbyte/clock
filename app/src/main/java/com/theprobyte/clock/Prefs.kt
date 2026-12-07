@@ -65,6 +65,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("weatherPlace", null) ?: ""
         set(v) = sp.edit().putString("weatherPlace", v).apply()
 
+    /** The city you live in (an id from [Cities]), or empty: the city of the phone's time zone. */
+    var homeCity: String
+        get() = sp.getString("homeCity", null) ?: ""
+        set(v) = sp.edit().putString("homeCity", v).apply()
+
     /** Spotify songs you've named, kept to pick again for any alarm or the timers: link and name. */
     var songs: List<Pair<String, String>>
         get() = try {

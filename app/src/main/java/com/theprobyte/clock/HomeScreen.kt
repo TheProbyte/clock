@@ -971,7 +971,7 @@ class Band(ctx: Context) : View(ctx) {
         val start = day.atTime(5, 0).atZone(zone)
         startMs = start.toInstant().toEpochMilli()
         endMs = start.plusDays(1).toInstant().toEpochMilli()
-        val city = Cities.here(zone, now)
+        val city = Cities.home(context, zone, now)
         val times = Cities.sunTimes(day, city.lat, city.lon, zone)
         sun = times != null
         if (times != null) {
