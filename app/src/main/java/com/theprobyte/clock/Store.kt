@@ -171,6 +171,7 @@ object Store {
 
     private fun changed(ctx: Context, why: String) {
         Book.all(ctx, why)
+        PaneTimerProvider.changed(ctx)
         tell()
     }
 
