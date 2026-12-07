@@ -51,8 +51,9 @@ lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (Th
     lock, the sound on the alarm stream (`USAGE_ALARM`) rising gently from about -40 dB (`Sounds.riseVolume`),
     vibration as an alarm, and a notification whose full-screen intent brings `RingActivity` over the lock screen.
   - If the chosen sound can't play, the phone's default alarm sound plays; if that can't either, Chime's own
-    chime (made in memory, it needs no file); if nothing can play, vibration alone. An alarm stream at 0 is raised
-    to half while it rings, and put back.
+    chime (made in memory, it needs no file); if nothing can play, vibration alone. While it rings the alarm stream
+    goes to its loudest (Settings › Ringing › Always loud, `prefs.loud`, on unless turned off; a Spotify song's media
+    volume too), or with that off an alarm stream at 0 is raised to half; either way it's put back after.
   - After Settings' ring length (10 minutes) it stops by itself and leaves a "missed" notification.
   - A timer that has rung is done with: stopped (or rung out), it goes (`RingService.stopAll`, `Timers.reset`).
   - Settings › Ringing for sure (`Sure`) says what Android must allow (notifications, the full-screen ringing
@@ -81,7 +82,7 @@ lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (Th
 | File | What it does |
 |---|---|
 | `MainActivity.kt` | The one activity for everything but ringing: a stack of `Screen`s on the house springs (`Way`: SLIDE, RISE, FADE), back gestures, the system pickers (`launchForData` for the ringtone picker), `note` (the pill), `takeIntent` → `Intents.take` |
-| `ChimeApp.kt`, `Prefs.kt` | Start-up (channels, booking), `Buzz` kinds, `CrashLog`, `BuildInfo`; settings in device-protected storage (`Disk`): snooze, rise, ring length, week start, 12 or 24 hours, timer presets, the timers' sound, your Spotify songs (`songs`, `keepSong`), the kept weather (`weatherJson`, `weatherAt`), cities, your city (`homeCity`), look, the room home opens on |
+| `ChimeApp.kt`, `Prefs.kt` | Start-up (channels, booking), `Buzz` kinds, `CrashLog`, `BuildInfo`; settings in device-protected storage (`Disk`): snooze, rise, always loud, ring length, week start, 12 or 24 hours, timer presets, the timers' sound, your Spotify songs (`songs`, `keepSong`), the kept weather (`weatherJson`, `weatherAt`), cities, your city (`homeCity`), look, the room home opens on |
 | `Model.kt` | `Alarm` (time, days as bits Monday = bit 0, name, sound, snooze, gentle, vibrate, `skip`: the one ring skipped, `snoozedTo`), `Days` (in words, in the week's order; 3 or more in a row as a stretch, "Mon–Thu"), `Next` (when an alarm rings next; `between` for the band), `Timer`, `Stopwatch` (laps, `extremes`: fastest and slowest); all plain JVM, as JSON |
 | `Store.kt` | Alarms, timers and the stopwatch in memory, written by one background writer in order (temp file, fsync, rename) to device-protected storage; every change books again and tells the screens (`listen`); `useDemo` for screenshots |
 | `Book.kt` | `Book.all`: the soonest alarm to `setAlarmClock` (with the ids due then), the 2-hour notice, the soonest timer (`ELAPSED_REALTIME_WAKEUP`); tidies stale skips and snoozes; `afterRestart` |
