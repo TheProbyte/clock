@@ -235,12 +235,25 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
         c.drawRect(0f, 0f, width.toFloat(), height * 0.62f, top[i])
     }
 
+    private val softGlow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val softShaders = HashMap<Int, RadialGradient>()
+    private val softAt = android.graphics.Matrix()
+
+    /** A glow fading smoothly out from [x], [y] to nothing at [r] (a gradient per colour, made once and placed). */
     private fun soft(c: Canvas, x: Float, y: Float, r: Float, color: Int, a: Float) {
-        glow.shader = null
-        glow.color = Retro.withAlpha(color, a * 0.5f)
-        c.drawCircle(x, y, r, glow)
-        glow.color = Retro.withAlpha(color, a)
-        c.drawCircle(x, y, r * 0.55f, glow)
+        if (a <= 0.003f || r <= 0f) return
+        val solid = color or 0xFF000000.toInt()
+        if (softShaders.size > 12 && solid !in softShaders) softShaders.clear()
+        val sh = softShaders.getOrPut(solid) {
+            RadialGradient(0f, 0f, 1f, intArrayOf(solid, Retro.withAlpha(solid, 0.45f), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        }
+        softAt.setScale(r, r)
+        softAt.postTranslate(x, y)
+        sh.setLocalMatrix(softAt)
+        softGlow.shader = sh
+        softGlow.alpha = (255 * (a * 1.3f).coerceIn(0f, 1f)).toInt()
+        c.drawCircle(x, y, r, softGlow)
     }
 
     private val sunGlow = Paint(Paint.ANTI_ALIAS_FLAG)
