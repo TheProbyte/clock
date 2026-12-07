@@ -575,7 +575,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
     private var lastWhole = 0
     private var buzzedAt = 0L
     /** 0 → 1 as the ticks come in round the ring, arriving. */
-    private val round = Spring(1f, 60f, 1f)
+    private val round = Motion.Glide(1400f)
 
     /** The timer on the dial (0: none), and how much it shows (0: setting, 1: the timer). */
     var showing = 0L
@@ -599,7 +599,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
 
     fun reveal() {
         if (!Motion.on) return
-        round.snap(0f); round.to(1f, 100L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
+        round.start(120L); clock.rest(); postInvalidateOnAnimation()
     }
 
     init {
@@ -879,7 +879,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         if (press.step(dt, nowMs)) moving = true
         if (mode.step(dt, nowMs)) moving = true
         if (wind.step(dt, nowMs)) moving = true
-        if (round.value < 1f && round.step(dt, nowMs)) moving = true
+        if (round.step(dt)) moving = true
         val rv = round.value
         val m1 = mode.value.coerceIn(0f, 1f)
         val m0 = 1f - m1
@@ -928,7 +928,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
             // A timer's ticks are lit for the time it has left, going out as it goes (round the same way as its bar's ring).
             val lit = m1 > 0f && sk > 0f && (i == 0 || i > (1f - sk) * 60f)
             tick.color = if (lit) Retro.blend(unlit, Retro.withAlpha(tone, (if (long) 0.95f else 0.7f) * runK), m1) else unlit
-            if (rv < 1f) tick.color = Retro.withAlpha(tick.color, ((rv * 66f - i) / 6f).coerceIn(0f, 1f))
+            if (rv < 1f) tick.color = Retro.withAlpha(tick.color, Ticks.arrive(rv, i))
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
             val r1 = tr - (if (long) 7 else 4) * d
             val r2 = tr + (if (long) 7 else 4) * d

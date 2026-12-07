@@ -414,6 +414,16 @@ object Facts {
  * (Fraunces' figures aren't all one width, so tabular figures alone still let a ticking time shift about).
  * Measured once per size and face; nothing is made as it draws.
  */
+/** Ticks drawing themselves in round a dial. */
+object Ticks {
+    private const val WIDE = 16f
+    /** How far in tick [i] of 60 is when the dial's arrival is at [v] (0 → 1): a soft wave going round, each easing in. */
+    fun arrive(v: Float, i: Int): Float {
+        val x = ((v * (60f + WIDE) - i) / WIDE).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+}
+
 class Cells {
     private val widths = FloatArray(10)
     private val one = CharArray(1)

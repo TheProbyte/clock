@@ -120,6 +120,26 @@ object Motion {
         val nowMs get() = System.nanoTime() / 1_000_000
     }
 
+    /**
+     * A move that takes [ms] and eases in and out (smootherstep), 0 → 1: for things drawing themselves in, where a
+     * spring's quick start shows. Stepped with a [Clock]'s dt, so it follows the phone's animation speed.
+     */
+    class Glide(private val ms: Float) {
+        private var t = 1f
+        private var wait = 0f
+        fun start(delayMs: Long = 0L) { t = 0f; wait = delayMs / 1000f }
+        fun end() { t = 1f; wait = 0f }
+        val running get() = t < 1f
+        /** True while it's still moving. */
+        fun step(dt: Float): Boolean {
+            if (t >= 1f) return false
+            if (wait > 0f) { wait -= dt; return true }
+            t = (t + dt * 1000f / ms).coerceAtMost(1f)
+            return true
+        }
+        val value: Float get() = t * t * t * (t * (t * 6f - 15f) + 10f)
+    }
+
     /** [t] counts from [from] up (or down) to [to] on the text spring, written by [format]. */
     fun count(t: android.widget.TextView, from: Int, to: Int, format: (Int) -> String = { it.toString() }) {
         t.text = format(from)
