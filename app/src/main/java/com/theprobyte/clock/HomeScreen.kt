@@ -98,7 +98,13 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private var peekTitle: TextView? = null
     private var peekAside: TextView? = null
 
-    private val listener: () -> Unit = { if (isAttachedToWindow) refresh() }
+    private val listener: () -> Unit = { if (isAttachedToWindow) { scene.nudge(); refresh() } }
+
+    // Any touch wakes a sky that had come to rest.
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) scene.nudge()
+        return super.dispatchTouchEvent(e)
+    }
 
     init {
         head.gravity = Gravity.BOTTOM
