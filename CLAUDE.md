@@ -69,7 +69,9 @@ lives in TheProbyte/clock. It is Bloom's (TheProbyte/kade-launcher), Vault's (Th
   api.open-meteo.com only, no account; the person asked for it, December 2026). The only thing that goes with a weather
   request is a place to 2 decimals: the bundled city of the phone's time zone, or, once the person allows rough location
   (ACCESS_COARSE_LOCATION, asked for only from the weather room, never needed), the phone's last known rough location.
-  Chime never sends anything else.
+  Chime never sends anything else. Kite (the sibling browser), only while signed with Chime's own key, may read now's sky
+  from Chime's provider (`PaneLink.kt`, path `weather`: the sky's kind, day or night, the temperature, when it was fetched),
+  for its new tab page; Pane reads its timers there too.
   A Spotify song as a sound (`Spotify.kt`) is only its link, handed to the Spotify app when it rings (the one
   package in `<queries>`); if Spotify isn't playing within 10 seconds, the phone's alarm sound rings instead.
 - `allowBackup="false"`. Crash logs (`CrashLog`) hold stack traces only.
