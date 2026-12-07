@@ -33,6 +33,17 @@ class ModelTest {
         val sunTue = Days.bit(DayOfWeek.SUNDAY) or Days.bit(DayOfWeek.TUESDAY)
         assertEquals("Sun and Tue", Days.words(sunTue, start = 7))
         assertEquals("Tue and Sun", Days.words(sunTue, start = 1))
+        fun of(vararg d: DayOfWeek) = d.fold(0) { acc, x -> acc or Days.bit(x) }
+        // 3 or more days in a row read as a stretch.
+        assertEquals("Mon–Thu", Days.words(of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY)))
+        assertEquals("Mon and Tue", Days.words(of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY)))
+        assertEquals("Mon–Wed and Fri", Days.words(of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)))
+        assertEquals("Mon, Tue and Thu–Sat", Days.words(of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)))
+        // Round the week's end, read from where the stretch starts.
+        assertEquals("Fri–Mon", Days.words(of(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY)))
+        assertEquals("Sun–Tue", Days.words(of(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY), start = 7))
+        assertEquals("Sun–Tue", Days.words(of(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY), start = 1))
+        assertEquals("Tue–Sun", Days.words(Days.EVERY and Days.bit(DayOfWeek.MONDAY).inv()))
     }
 
     @Test fun weekOrder() {

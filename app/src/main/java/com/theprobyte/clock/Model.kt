@@ -77,7 +77,8 @@ object Days {
     fun order(start: Int): List<DayOfWeek> = (0 until 7).map { DayOfWeek.of(((start - 1 + it) % 7) + 1) }
 
     /**
-     * How the days read: "Every day", "Weekdays", "Weekends", "Mon, Wed and Fri", "Sat and Sun"; in the
+     * How the days read: "Every day", "Weekdays", "Weekends", "Mon, Wed and Fri", "Sat and Sun"; 3 or more
+     * days in a row as one stretch, "Mon–Thu", "Mon–Wed and Fri", "Fri–Mon" (round the week's end); in the
      * order the week is shown ([start]). Empty for once.
      */
     fun words(days: Int, start: Int = 1): String = when (days and EVERY) {
@@ -86,9 +87,26 @@ object Days {
         WEEKDAYS -> "Weekdays"
         WEEKEND -> "Weekends"
         else -> {
-            val names = order(start).filter { has(days, it) }.map { short(it) }
-            if (names.size == 1) "Every " + long(order(start).first { has(days, it) })
-            else names.dropLast(1).joinToString(", ") + " and " + names.last()
+            var week = order(start)
+            if (week.count { has(days, it) } == 1) "Every " + long(week.first { has(days, it) })
+            else {
+                // A stretch going round the week's end is read from where it starts.
+                if (has(days, week.first()) && has(days, week.last())) {
+                    val gap = week.indexOfLast { !has(days, it) }
+                    week = week.drop(gap + 1) + week.take(gap + 1)
+                }
+                val parts = ArrayList<String>()
+                var i = 0
+                while (i < 7) {
+                    if (!has(days, week[i])) { i++; continue }
+                    var j = i
+                    while (j + 1 < 7 && has(days, week[j + 1])) j++
+                    if (j - i >= 2) parts.add(short(week[i]) + "–" + short(week[j]))
+                    else for (k in i..j) parts.add(short(week[k]))
+                    i = j + 1
+                }
+                if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+            }
         }
     }
 
