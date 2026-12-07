@@ -96,8 +96,6 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         c.addView(SkyArt(ctx, n.code, n.day), LinearLayout.LayoutParams((84 * d).toInt(), (84 * d).toInt()).apply { rightMargin = (10 * d).toInt() })
         val temp = Ui.text(ctx, "${n.temp}°", 60f, Fonts.display, Retro.INK).apply { fontFeatureSettings = "tnum"; includeFontPadding = false }
         c.addView(temp)
-        // Arriving, the temperature counts up (or down) to now's from a little way off.
-        if (opening && Motion.on) Motion.count(temp, n.temp + if (n.temp >= 0) -12 else 12, n.temp) { "$it°" }
         val col = Ui.vbox(ctx)
         col.gravity = Gravity.END
         val today = f.days.firstOrNull()
@@ -120,7 +118,7 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
 
     private fun unit(f: Weather.Forecast) = if (f.mph) "mph" else "km/h"
 
-    /** Now, held: how it feels, the wind and damp, today's rain and light, and asking again. */
+    /** Now, tapped or held: how it feels, the wind and damp, today's rain and light (swiping up asks again). */
     private fun nowMenu(anchor: View, f: Weather.Forecast): Held {
         val n = f.now
         val today = f.days.firstOrNull()
@@ -138,7 +136,6 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         }
         facts.add(ago(f.got).replaceFirstChar { it.uppercase() } to "Asked")
         val rows = ArrayList<MenuPop.Row>()
-        rows.add(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) })
         if (!Weather.located(ctx)) rows.add(MenuPop.Row("Use where you are", Glyphs.G.PIN) {
             host.ask(Manifest.permission.ACCESS_COARSE_LOCATION) { ok -> if (ok) { ChimeApp.prefs(ctx).weatherAt = 0L; ask(true) }; home.refresh() }
         })
@@ -150,7 +147,7 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         val facts = listOf("${h.temp}°" to "Temperature", "${h.rain}%" to "Chance of rain", (if (h.day) "Day" else "Night") to "Light")
         val header = Facts.view(ctx, Words.day(h.at, System.currentTimeMillis()).replaceFirstChar { it.uppercase() } + ", " + Words.clock(ctx, h.at),
             Weather.words(h.code, h.day), facts)
-        return MenuPop(ctx, anchor, listOf(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) }), host::note, beside = true, header = header).also { it.open(home) }
+        return MenuPop(ctx, anchor, emptyList(), host::note, beside = true, header = header).also { it.open(home) }
     }
 
     private fun dayMenu(anchor: View, f: Weather.Forecast, day: Weather.Day): Held {
@@ -168,7 +165,7 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         val title = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + ", " +
             date.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + date.dayOfMonth
         val header = Facts.view(ctx, title, Weather.words(day.code), facts, if (day.rain >= 50) Retro.TEAL else Retro.MUSTARD)
-        return MenuPop(ctx, anchor, listOf(MenuPop.Row("Ask again", Glyphs.G.RESTORE) { create(anchor) }), host::note, beside = true, header = header).also { it.open(home) }
+        return MenuPop(ctx, anchor, emptyList(), host::note, beside = true, header = header).also { it.open(home) }
     }
 
     /** "At your 6:30 AM alarm: 31°, light snow", when the next alarm is within the forecast. */
@@ -511,9 +508,8 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
 /**
  * The sun under the weather as it's pulled up (`HomeScreen`'s lift): it rises from behind the dock with
  * the page, its 12 rays lighting one after another and the whole of it turning with the pull; past the line
- * it glows. Let go there, it turns on its own while a small cloud drifts across it ([spin]); when the answer
- * comes its rays burst outward and fade as a ring of light spreads, and it sinks back behind the dock
- * ([finish]). Drawn only while something on it moves.
+ * it glows. Let go there, it turns on its own, its rays breathing in a wave ([spin]); when the answer comes it
+ * eases back down behind the dock, fading as it goes ([finish]). Drawn only while something on it moves.
  */
 class PullSun(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
@@ -529,10 +525,9 @@ class PullSun(ctx: Context) : View(ctx) {
         private set
     private val turn = Motion.gentle(0f)
     private var spinFrom = 0L
-    private val cloud = Motion.gentle(0f)
-    /** The burst at the end: 0 → 1. */
-    private val burst = Motion.gentle(0f)
-    private var bursting = false
+    /** Fading at the end: 0 → 1. */
+    private val fade = Motion.gentle(0f)
+    private var ending = false
     private var good = true
     /** How up it is while asking (1) and sinking after (to 0); otherwise it follows [lift]. */
     private val held = Motion.gentle(0f)
@@ -540,10 +535,10 @@ class PullSun(ctx: Context) : View(ctx) {
     init { isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     fun spin() {
-        busy = true; bursting = false
+        busy = true; ending = false
         spinFrom = clock.nowMs
         held.snap(1f)
-        cloud.snap(0f); cloud.to(1f)
+        fade.snap(0f)
         clock.rest()
         invalidate()
     }
@@ -551,25 +546,24 @@ class PullSun(ctx: Context) : View(ctx) {
     fun finish(ok: Boolean) {
         if (!busy) return
         good = ok
-        bursting = true
-        burst.snap(0f); burst.to(1f)
-        cloud.to(0f)
-        held.to(0f, 260L, clock.nowMs)
+        ending = true
+        fade.snap(0f); fade.to(1f, 120L, clock.nowMs)
+        held.to(0f)
         if (!Motion.on) stop()
         invalidate()
     }
 
     fun stop() {
-        busy = false; bursting = false
-        held.snap(0f); burst.snap(0f); cloud.snap(0f)
+        busy = false; ending = false
+        held.snap(0f); fade.snap(0f)
         invalidate()
     }
 
     override fun onDraw(c: Canvas) {
         val dt = clock.dt(); val now = clock.nowMs
         var moving = false
-        if (busy) moving = held.step(dt, now) or cloud.step(dt, now) or burst.step(dt, now) or true
-        if (bursting && burst.value >= 0.995f && held.value <= 0.005f) { busy = false; bursting = false; moving = false }
+        if (busy) moving = held.step(dt, now) or fade.step(dt, now) or true
+        if (ending && fade.value >= 0.995f && held.value <= 0.005f) { busy = false; ending = false; moving = false }
         val line = LINE * d
         // How up it is: with the page while pulled; while asking, held where the page rests, then sinking.
         val up = if (busy) (HOLD / LINE) * held.value.coerceIn(0f, 1.2f) else (lift / line)
@@ -580,51 +574,34 @@ class PullSun(ctx: Context) : View(ctx) {
         val r = (8f + 3f * if (busy) 1f else k) * d
         val spinDeg = if (busy) (now - spinFrom) * 0.22f else lift / d * 1.6f
         val lit = if (busy) 12 else (k * 12f).toInt()
-        val b = if (bursting) burst.value.coerceIn(0f, 1f) else 0f
+        val b = if (ending) fade.value.coerceIn(0f, 1f) else 0f
         val armed = busy || k >= 1f
-        val sun = if (good || !bursting) Retro.MUSTARD else Retro.DIM
+        val sun = if (good || !ending) Retro.MUSTARD else Retro.DIM
 
-        // The glow round it: soft while pulled, brighter once it'll ask, a ring spreading as it bursts.
+        // The glow round it: soft while pulled, brighter once it'll ask.
         if (armed) {
             glow.shader = null
             glow.color = Retro.withAlpha(sun, 0.16f * (1f - b))
             c.drawCircle(cx, cy, r * 3.2f, glow)
         }
-        if (b > 0f && good) {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 2f * d * (1f - b)
-            p.color = Retro.withAlpha(sun, 0.6f * (1f - b))
-            c.drawCircle(cx, cy, r * (1.6f + 4.5f * b), p)
-            p.style = Paint.Style.FILL
-        }
-        // The rays: each lit in turn as it's pulled; asking, they breathe in a wave round it; bursting, they fly out.
+        // The rays: each lit in turn as it's pulled; asking, they breathe in a wave round it; at the end they settle
+        // and fade with it.
         p.strokeWidth = 2.4f * d
         for (i in 0 until 12) {
             val a = Math.toRadians((i * 30f + spinDeg).toDouble())
             val on = if (i < lit) 1f else if (i == lit && !busy) (k * 12f - lit).coerceIn(0f, 1f) else 0f
             if (on <= 0f) continue
-            val wave = if (busy && !bursting) 0.75f + 0.25f * kotlin.math.sin((now - spinFrom) / 140f - i * 0.52f) else 1f
-            val r1 = r + (4f + 10f * b) * d + 18 * d * b
-            val r2 = r1 + 7 * d * on * wave * (1f - 0.4f * b)
+            val breath = 0.75f + 0.25f * kotlin.math.sin((now - spinFrom) / 140f - i * 0.52f)
+            val wave = if (busy) breath + (1f - breath) * b else 1f
+            val r1 = r + 4 * d
+            val r2 = r1 + 7 * d * on * wave
             p.color = Retro.withAlpha(sun, (if (armed) 0.95f else 0.6f) * on * (1f - b))
             val ca = kotlin.math.cos(a).toFloat(); val sa = kotlin.math.sin(a).toFloat()
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r2, cy + sa * r2, p)
         }
         // The sun.
-        p.color = Retro.withAlpha(sun, (0.55f + 0.45f * if (armed) 1f else k) * (1f - 0.6f * b))
-        c.drawCircle(cx, cy, r * (1f - 0.35f * b), p)
-        // A small cloud drifting across it while it asks, gone again when the answer comes.
-        val cl = cloud.value.coerceIn(0f, 1f)
-        if (busy && cl > 0.01f) {
-            val drift = ((now - spinFrom) / 1000f) * 6 * d
-            val x = cx - 34 * d + 26 * d * cl + drift - 30 * d * b
-            val y = cy + 7 * d
-            p.color = Retro.withAlpha(Retro.blend(Retro.INK, Retro.BG, 0.25f), 0.9f * cl * (1f - b))
-            c.drawCircle(x, y, 7 * d, p)
-            c.drawCircle(x + 9 * d, y - 4 * d, 9 * d, p)
-            c.drawCircle(x + 19 * d, y, 7 * d, p)
-            c.drawRect(x, y, x + 19 * d, y + 7 * d, p)
-        }
+        p.color = Retro.withAlpha(sun, (0.55f + 0.45f * if (armed) 1f else k) * (1f - b))
+        c.drawCircle(cx, cy, r, p)
         if (moving && isShown) postInvalidateOnAnimation() else clock.rest()
     }
 
