@@ -588,8 +588,71 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
     override fun aside() = "now " + Words.clock(ctx, System.currentTimeMillis())
     override fun create(v: View) = host.push(EditorScreen(host, null))
 
+    /** A card as shown, so turning an alarm on or off changes its words in place (no card moves or jumps). */
+    private class Shown(val key: String, val glass: Glass, val box: View, val time: TextView, val name: TextView, val state: TextView, val dot: OnDot)
+    private val shown = ArrayList<Shown>()
+    private var sleepView: TextView? = null
+    private var countView: TextView? = null
+
+    private fun key(a: Alarm) = "${a.id}:${a.hour}:${a.minute}:${a.name}:${a.days}"
+
+    override fun gone() { shown.clear(); sleepView = null; countView = null; band = null; first = null }
+
+    /**
+     * On or off, skipped or snoozed: the cards stay where they are and only their words and light change
+     * (fading); anything else (a new, changed or deleted alarm) builds the room again.
+     */
+    override fun update(): Boolean {
+        val alarms = Store.alarms(ctx)
+        if (shown.isEmpty() || alarms.size != shown.size || alarms.map { key(it) }.toSet() != shown.map { it.key }.toSet()) return false
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        band?.set(alarms, Store.timers(ctx), now, zone)
+        sleepView?.let { retell(it, sleepWords(alarms, now, zone)) }
+        countView?.let { retell(it, countWords(alarms)) }
+        val next = Next.soonest(alarms, now, zone)?.first?.id
+        for (v in shown) {
+            val a = alarms.first { key(it) == v.key }
+            v.dot.set(a.on)
+            v.glass.glow = if (a.id == next) Retro.MUSTARD else null
+            v.box.invalidate()
+            fade(v.time, if (a.on) Retro.INK else Retro.FAINT)
+            fade(v.name, if (a.on) Retro.INK else Retro.DIM)
+            val (line, skipping) = stateLine(a, now)
+            retell(v.state, line, if (skipping) Retro.MUSTARD else Retro.DIM)
+            v.box.contentDescription = describe(a, line)
+        }
+        return true
+    }
+
+    /** Words changing in place: out, changed, back in. */
+    private fun retell(t: TextView, words: String, color: Int = t.currentTextColor) {
+        if (t.text.toString() == words && t.currentTextColor == color) return
+        if (!Motion.on) { t.text = words; t.setTextColor(color); return }
+        t.animate().setStartDelay(0).alpha(0f).setDuration(120L).withEndAction {
+            t.text = words; t.setTextColor(color)
+            t.animate().setStartDelay(0).alpha(1f).setDuration(220L).start()
+        }.start()
+    }
+
+    /** A colour gliding to another. */
+    private fun fade(t: TextView, to: Int) {
+        val from = t.currentTextColor
+        if (from == to) return
+        if (!Motion.on) { t.setTextColor(to); return }
+        val s = Motion.gentle(0f)
+        s.to(1f)
+        Motion.run(t, s, { k -> t.setTextColor(Retro.blend(from, to, k.coerceIn(0f, 1f))) }, { t.setTextColor(to) })
+    }
+
+    private fun countWords(alarms: List<Alarm>): String {
+        val on = alarms.count { it.on }
+        return "Alarms · " + (if (on == 0) "all off" else "$on on")
+    }
+
     override fun build(into: LinearLayout) {
         first = null
+        shown.clear()
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val alarms = Store.alarms(ctx)
@@ -599,10 +662,12 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         Hold.attach(band, tap = true) { _, _ -> dayMenu(band) }
         this.band = band
         into.addView(band, Ui.lp(bottom = (6 * d).toInt()))
-        into.addView(Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
+        val sleep = Ui.text(ctx, sleepWords(alarms, now, zone), 13.5f, Fonts.body, Retro.DIM).apply {
             fontFeatureSettings = "tnum"
             setPadding((4 * d).toInt(), 0, (4 * d).toInt(), 0)
-        }, Ui.lp(bottom = (18 * d).toInt()))
+        }
+        sleepView = sleep
+        into.addView(sleep, Ui.lp(bottom = (18 * d).toInt()))
 
         if (!Sure.allGood(ctx)) {
             into.addView(SettingsUi.card(ctx, Ui.text(ctx, "Allow", 22f, Fonts.display, Retro.INK).apply { setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt()) },
@@ -615,8 +680,9 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
             ask(into, Glyphs.G.BELL, "No alarms yet", "Tap the bell to set one")
             return
         }
-        val on = alarms.count { it.on }
-        into.addView(Ui.label(ctx, "Alarms · " + (if (on == 0) "all off" else "$on on")).apply { setPadding((4 * d).toInt(), 0, 0, 0) }, Ui.lp(bottom = (8 * d).toInt()))
+        val count = Ui.label(ctx, countWords(alarms)).apply { setPadding((4 * d).toInt(), 0, 0, 0) }
+        countView = count
+        into.addView(count, Ui.lp(bottom = (8 * d).toInt()))
         // The next to ring first, then the rest by when they ring; those off last, by time. A new one's tile last.
         val order = alarms.sortedWith(compareBy<Alarm>({ Next.ring(it, now, zone) == null }, { Next.ring(it, now, zone) ?: 0L }, { it.hour * 60 + it.minute }))
         val tiles: List<Alarm?> = order + listOf(null)
@@ -650,9 +716,11 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         val c = Ui.vbox(ctx)
         val next = Next.soonest(Store.alarms(ctx), now, ZoneId.systemDefault())
         val isNext = next?.first?.id == a.id
-        c.background = Glass(22 * d, d, null, if (isNext) Glass.Depth.FLOAT else Glass.Depth.PANEL).apply {
-            if (isNext) { glow = Retro.MUSTARD; glowX = 30 * d; glowY = 30 * d }
+        val glass = Glass(22 * d, d, null, if (isNext) Glass.Depth.FLOAT else Glass.Depth.PANEL).apply {
+            glowX = 30 * d; glowY = 30 * d
+            if (isNext) glow = Retro.MUSTARD
         }
+        c.background = glass
         c.setPadding((16 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), (14 * d).toInt())
         val top = Ui.hbox(ctx)
         top.gravity = Gravity.BOTTOM
@@ -668,27 +736,37 @@ class AlarmsRoom(home: HomeScreen) : Room(home) {
         val dot = OnDot(ctx, a.on) { on -> Alarms.turn(ctx, a.id, on); if (on) said(a) }
         top.addView(dot, LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt()))
         c.addView(top)
-        val name = a.name.ifEmpty { if (a.repeats) Days.words(a.days, Words.weekStart(ctx)) else "Alarm" }
-        c.addView(Ui.text(ctx, name, 14f, Fonts.bodyMedium, if (a.on) Retro.INK else Retro.DIM).apply {
+        // Its name (or its days), then for a named one its days, then when it rings: each one line, always
+        // there, so turning it on or off changes words, never the card's height.
+        val days = if (a.repeats) Days.words(a.days, Words.weekStart(ctx)) else "Once"
+        val nameView = Ui.text(ctx, a.name.ifEmpty { if (a.repeats) days else "Alarm" }, 14f, Fonts.bodyMedium, if (a.on) Retro.INK else Retro.DIM).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-        }, Ui.lp(top = (2 * d).toInt()))
-        val state = Alarms.state(ctx, a, now)
-        val days = if (a.name.isNotEmpty()) (if (a.repeats) Days.words(a.days, Words.weekStart(ctx)) else "Once") else null
-        val line = when {
-            !a.on -> days ?: "Off"
-            Alarms.skipping(a, now) || a.snoozedTo > now -> state
-            else -> listOfNotNull(days, state.replaceFirstChar { it.lowercase() }).joinToString(" · ").replaceFirstChar { it.uppercase() }
         }
-        val skipping = a.on && (Alarms.skipping(a, now) || a.snoozedTo > now)
-        c.addView(Ui.text(ctx, line, 12.5f, Fonts.body, if (skipping) Retro.MUSTARD else Retro.DIM).apply {
-            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; fontFeatureSettings = "tnum"
+        c.addView(nameView, Ui.lp(top = (2 * d).toInt()))
+        if (a.name.isNotEmpty()) c.addView(Ui.text(ctx, days, 12.5f, Fonts.body, Retro.DIM).apply {
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
         }, Ui.lp(top = (1 * d).toInt()))
-        c.contentDescription = "Alarm at ${Words.hm(a.hour, a.minute, h24)}, $name, $line"
+        val (line, skipping) = stateLine(a, now)
+        val stateView = Ui.text(ctx, line, 12.5f, Fonts.body, if (skipping) Retro.MUSTARD else Retro.DIM).apply {
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; fontFeatureSettings = "tnum"
+        }
+        c.addView(stateView, Ui.lp(top = (1 * d).toInt()))
+        c.contentDescription = describe(a, line)
         c.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); host.push(EditorScreen(host, a.id)) }
         Hold.attach(c) { _, _ -> menu(c, a) }
         if (first == null) first = c to a
+        shown.add(Shown(key(a), glass, c, time, nameView, stateView, dot))
         return c
     }
+
+    /** When it rings, in a few words ("In 7 h 20 min", "Skipping Tue", "Off"), and whether it's out of the usual. */
+    private fun stateLine(a: Alarm, now: Long): Pair<String, Boolean> {
+        val skipping = a.on && (Alarms.skipping(a, now) || a.snoozedTo > now)
+        return Alarms.state(ctx, a, now) to skipping
+    }
+
+    private fun describe(a: Alarm, line: String) = "Alarm at ${Words.hm(a.hour, a.minute, Words.h24(ctx))}, " +
+        a.name.ifEmpty { if (a.repeats) Days.words(a.days, Words.weekStart(ctx)) else "Alarm" } + ", $line"
 
     private var first: Pair<View, Alarm>? = null
     private var band: Band? = null
@@ -801,9 +879,18 @@ class OnDot(ctx: Context, private var on: Boolean, private val onChange: (Boolea
             Buzz.buzz(this, if (on) Buzz.Kind.TICK else Buzz.Kind.SOFT)
             k.to(if (on) 1f else 0f)
             Motion.run(this, k, { invalidate() })
-            // The card is rebuilt once the dot has had its moment.
+            // The card follows once the dot has had its moment.
             postDelayed({ onChange(on) }, 180L)
         }
+    }
+
+    /** Turned from elsewhere (the card's menu): it fills or empties as if tapped. */
+    fun set(now: Boolean) {
+        if (now == on) return
+        on = now
+        contentDescription = if (on) "On" else "Off"
+        k.to(if (on) 1f else 0f)
+        if (Motion.on) Motion.run(this, k, { invalidate() }) else { k.snap(k.target); invalidate() }
     }
 
     override fun onDraw(c: Canvas) {
