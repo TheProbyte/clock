@@ -28,15 +28,6 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         return Weather.placeName(ctx)
     }
 
-    private fun ago(got: Long): String {
-        val mins = ((System.currentTimeMillis() - got) / 60_000L).toInt()
-        return when {
-            mins < 2 -> "just now"
-            mins < 60 -> "$mins min ago"
-            else -> "${mins / 60} h ago"
-        }
-    }
-
     private fun ask(force: Boolean) {
         // Unless the sun is up asking (it brings the answer in itself, softly).
         Weather.refresh(ctx, force) { if (home.isAttachedToWindow && home.roomAs<WeatherRoom>() === this && !home.asking) home.refresh() }
@@ -59,7 +50,8 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
         val f = Weather.forecast(ctx)
         if (f == null) {
             if (Weather.fetching) {
-                into.addView(Ui.text(ctx, "Asking for the weather…", 15f, Fonts.body, Retro.DIM).apply { gravity = Gravity.CENTER }, Ui.lp(top = (40 * d).toInt(), bottom = (40 * d).toInt()))
+                // Rows shaped like the weather that's coming, a light passing over them.
+                into.addView(Waiting(ctx, "Asking for the weather…"), Ui.lp())
             } else {
                 val mark = EmptyMark(ctx).apply { glyph = Glyphs.G.SUN; asks = true; contentDescription = "Ask for the weather" }
                 mark.setOnClickListener { Buzz.buzz(it, Buzz.Kind.TICK); create(it) }
@@ -134,7 +126,7 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
                 facts.add(Words.clock(ctx, today.set) to "Sunset")
             }
         }
-        facts.add(ago(f.got).replaceFirstChar { it.uppercase() } to "Asked")
+        facts.add(Ago.say(f.got).replaceFirstChar { it.uppercase() } to "Asked")
         val rows = ArrayList<MenuPop.Row>()
         rows.add(MenuPop.Row("Your city", Glyphs.G.GLOBE) { host.push(CityScreen(host, pick = true)) })
         if (!Weather.located(ctx) && ChimeApp.prefs(ctx).homeCity.isEmpty()) rows.add(MenuPop.Row("Use where you are", Glyphs.G.PIN) {

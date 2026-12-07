@@ -42,6 +42,12 @@ class EditorScreen(host: MainActivity, private val id: Long?) : Screen(host) {
 
     override val way get() = Way.RISE
 
+    // Any touch wakes a sky that had come to rest.
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) sky.nudge()
+        return super.dispatchTouchEvent(e)
+    }
+
     init {
         addView(sky, LayoutParams(Ui.MATCH, Ui.MATCH))
         sky.hourIs(a.hour + a.minute / 60f)
