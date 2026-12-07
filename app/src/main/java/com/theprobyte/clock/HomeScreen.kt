@@ -65,6 +65,11 @@ abstract class Room(val home: HomeScreen) {
  */
 @SuppressLint("ViewConstructor")
 class HomeScreen(host: MainActivity) : Screen(host) {
+    private companion object {
+        /** Rooms already seen since Chime started (they draw themselves in only that first time), and the dock risen. */
+        val seen = BooleanArray(5)
+        var docked = false
+    }
     private val d = resources.displayMetrics.density
     val page = Page(context, bottomAlign = true)
     private val head = Ui.hbox(context)
@@ -200,8 +205,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     override fun onShown() {
         scene.go()
-        // The first time, the dock rises in under the thumb as the room's things come in above it.
-        if (!built && Motion.on) {
+        // The first time since Chime started, the dock rises in under the thumb as the room's things come in above it.
+        if (!built && !docked && Motion.on) {
             val dock = page.dock
             val s = Motion.gentle(1f)
             s.to(0f, 120L, System.nanoTime() / 1_000_000)
@@ -211,6 +216,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         }
         build(!built)
         built = true
+        docked = true
     }
 
     /** Something changed (an alarm saved, a timer done): moved on in place where the room can, else built again. */
@@ -220,13 +226,16 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     }
 
     private fun build(animate: Boolean, arriving: Boolean = animate) {
+        // A room draws itself in only the first time it's seen since Chime started; after that it's simply there.
+        val first = !seen[shown]
+        seen[shown] = true
         titleView.text = room.title
         aside.text = room.aside()
         body.removeAllViews()
-        room.opening = arriving
+        room.opening = arriving && first
         room.build(body)
         room.opening = false
-        if (animate) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 46L)
+        if (animate && first) Motion.enter((0 until body.childCount).map { body.getChildAt(it) }, step = 46L)
     }
 
     // ---------------------------------------------------------------- swiping between rooms
@@ -478,7 +487,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val r = make(i)
         t.text = r.title
         a.text = r.aside()
-        r.opening = true
+        r.opening = !seen[i]
         r.build(b)
         r.opening = false
         peek = r; peekAt = i; peekCol = col; peekBody = b; peekTitle = t; peekAside = a
@@ -533,6 +542,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         room.gone()
         ChimeApp.prefs(context).room = i
         shown = i
+        seen[i] = true
         room = r
         titleView.text = peekTitle?.text
         aside.text = peekAside?.text
