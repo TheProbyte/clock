@@ -235,9 +235,11 @@ class WatchFace(ctx: Context) : View(ctx) {
     private val turn = android.graphics.Matrix()
     /** How lit the face is: 1 while running, fading as it pauses. */
     private val live = Motion.gentle(0f)
-    /** Resetting: from 1 (where it was) to 0, while [from] is what it showed. */
-    private val wind = Motion.gentle(0f)
+    /** Resetting: a slow, even fade from where it was (0 → 1 here, so [out] goes 1 → 0), while [from] is what it showed. */
+    private val wind = Motion.Glide(1100f)
     private var from = 0L
+    /** What the line under the time said as it was reset. */
+    private var fromUnder = ""
     /** A soft flash of the second's dot on a lap. */
     private val flash = Motion.settle(0f)
     private val clock = Motion.Clock()
@@ -252,8 +254,9 @@ class WatchFace(ctx: Context) : View(ctx) {
     fun windBack(total: Long) {
         if (!Motion.on || total <= 0L) return
         from = total
-        wind.snap(1f)
-        wind.to(0f)
+        val s = Store.stopwatch(context)
+        fromUnder = if (s.laps.isNotEmpty()) "Lap ${s.laps.size + 1} · " + StopwatchRoom.hundredths(total - s.laps.last()) else "Paused · tap to go on"
+        wind.start()
         clock.rest()
         invalidate()
     }
@@ -269,11 +272,11 @@ class WatchFace(ctx: Context) : View(ctx) {
     }
 
     /** 0 → 1 as the ticks come in round the face, arriving. */
-    private val round = Spring(1f, 60f, 1f)
+    private val round = Motion.Glide(1400f)
 
     fun reveal() {
         if (!Motion.on) return
-        round.snap(0f); round.to(1f, 100L, clock.nowMs); clock.rest(); postInvalidateOnAnimation()
+        round.start(120L); clock.rest(); postInvalidateOnAnimation()
     }
 
     private val bigCells = Cells()
@@ -315,15 +318,15 @@ class WatchFace(ctx: Context) : View(ctx) {
         if (first) { first = false; live.snap(if (s.running) 1f else 0f) }
         live.to(if (s.running) 1f else 0f)
         val dt = clock.dt(); val nowMs = clock.nowMs
-        if (!Motion.on) { live.snap(live.target); wind.snap(wind.target); flash.snap(flash.target) }
-        val moving = live.step(dt, nowMs) or wind.step(dt, nowMs) or flash.step(dt, nowMs) or (round.value < 1f && round.step(dt, nowMs))
+        if (!Motion.on) { live.snap(live.target); wind.end(); flash.snap(flash.target) }
+        val moving = live.step(dt, nowMs) or wind.step(dt) or flash.step(dt, nowMs) or round.step(dt)
         val rv = round.value
-        val winding = wind.value > 0.0005f && from > 0L
-        val k = wind.value.coerceIn(0f, 1f)
-        // Resetting, everything stays where it was and only its light goes: [out] from 1 to 0.
-        val out = if (winding) k * k * (3f - 2f * k) else 1f
+        val winding = wind.running && from > 0L
+        // Resetting, everything stays where it was and only its light goes, evenly: [out] from 1 to 0.
+        val out = if (winding) 1f - wind.value else 1f
         val total = if (winding) from else s.total(e)
-        val lv = if (winding) minOf(out, live.value.coerceIn(0f, 1f).coerceAtLeast(0.35f)) else live.value.coerceIn(0f, 1f)
+        // Never lighter than it was: a paused face only dims further as it resets.
+        val lv = if (winding) minOf(out, live.value.coerceIn(0f, 1f)) else live.value.coerceIn(0f, 1f)
         val sec = (total % 60_000L) / 1000f
         val cx = width / 2f
         val cy = height / 2f
@@ -361,8 +364,8 @@ class WatchFace(ctx: Context) : View(ctx) {
             val unlit = Retro.withAlpha(Retro.INK, if (long) 0.36f else 0.14f)
             tick.color = if (lit) Retro.withAlpha(Retro.MUSTARD, (if (long) 0.95f else 0.7f) * (0.55f + 0.45f * lv)) else unlit
             if (lit && out < 1f) tick.color = Retro.blend(unlit, tick.color, out)
-            // Arriving, the ticks come in round the face, one after another.
-            val tf = if (rv < 1f) ((rv * 66f - i) / 6f).coerceIn(0f, 1f) else 1f
+            // Arriving, the ticks come in round the face, one after another, each easing in.
+            val tf = if (rv < 1f) Ticks.arrive(rv, i) else 1f
             if (tf < 1f) tick.color = Retro.withAlpha(tick.color, tf)
             tick.strokeWidth = (if (long) 2.4f else 1.6f) * d
             val r1 = r - (if (long) 16 else 10) * d
@@ -399,9 +402,11 @@ class WatchFace(ctx: Context) : View(ctx) {
 
         // The time: minutes and seconds big, hundredths smaller beside them (written into kept letters,
         // so a running stopwatch makes nothing new each frame; sized again only when it gains a digit).
-        // Resetting, the time it showed fades out and 0:00.00 fades in in its place.
+        // Resetting, the time it showed drifts up a little as it fades, and 0:00.00 rises into its place, the two
+        // passing each other softly in the middle.
         val showing = if (winding && out < 0.5f) 0L else total
-        val ta = if (winding) (if (out >= 0.5f) (out - 0.5f) * 2f else (0.5f - out) * 2f) else 1f
+        val ta = if (!winding) 1f else if (out >= 0.5f) ease((out - 0.4f) / 0.6f) else ease((0.6f - out) / 0.6f)
+        val drift = if (!winding) 0f else if (out >= 0.5f) -(1f - ta) * 6 * d else (1f - ta) * 6 * d
         val n = clockInto(mainBuf, showing)
         csBuf[1] = '0' + ((showing.coerceAtLeast(0L) / 100) % 10).toInt()
         csBuf[2] = '0' + ((showing.coerceAtLeast(0L) / 10) % 10).toInt()
@@ -419,7 +424,7 @@ class WatchFace(ctx: Context) : View(ctx) {
         val cw = csCells.width(big, csBuf, 3)
         // Centred on the time's width for its number of digits, so a ticking time never moves sideways.
         val x0 = cx - (mw + cw) / 2f
-        val base = cy + size * 0.32f
+        val base = cy + size * 0.32f + drift
         big.textSize = size
         bigCells.draw(c, big, mainBuf, n, x0, base)
         big.textSize = size * 0.5f
@@ -428,7 +433,11 @@ class WatchFace(ctx: Context) : View(ctx) {
 
         small.textSize = 13 * d
         small.color = if (total == 0L && !winding) Retro.MUSTARD else Retro.DIM
-        if (!winding && s.laps.isNotEmpty()) {
+        if (winding) {
+            // The line under it goes with the time: what it said fading out, "Tap to start" fading in.
+            small.color = Retro.withAlpha(if (showing == 0L) Retro.MUSTARD else Retro.DIM, ta)
+            c.drawText(if (showing == 0L) "Tap to start" else fromUnder, cx, base - drift + 30 * d, small)
+        } else if (s.laps.isNotEmpty()) {
             // "Lap 3 · 0:12.48": the words kept, only the lap's time written each frame.
             if (lapWordsFor != s.laps.size) { lapWordsFor = s.laps.size; lapWords = "Lap ${s.laps.size + 1} · " }
             val lap = total - s.laps.last()
@@ -444,7 +453,6 @@ class WatchFace(ctx: Context) : View(ctx) {
             small.textAlign = Paint.Align.CENTER
         } else {
             val under = when {
-                winding -> "Reset"
                 total == 0L -> "Tap to start"
                 s.running -> "Tap to pause"
                 else -> "Paused · tap to go on"
@@ -453,6 +461,8 @@ class WatchFace(ctx: Context) : View(ctx) {
         }
         if ((s.running || moving) && isShown) postInvalidateOnAnimation() else clock.rest()
     }
+
+    private fun ease(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
 }
 
 /**
@@ -482,8 +492,20 @@ class LapsView(ctx: Context) : View(ctx) {
         Ui.pressable(this, 0.98f)
     }
 
+    /** Reset: the old laps stay drawn, fading out with the glass. */
+    private var leaving = false
+
     fun set(s: Stopwatch, animate: Boolean) {
         val want = if (s.laps.isEmpty()) 0f else 1f
+        if (s.laps.isEmpty() && laps.isNotEmpty() && animate && Motion.on) {
+            leaving = true
+            shownRun?.cancel()
+            shown.to(0f)
+            shownRun = Motion.run(this, shown, { invalidate() }, { leaving = false; laps = emptyList(); splits = emptyList(); ext = null; invalidate() })
+            contentDescription = "No laps yet"
+            return
+        }
+        leaving = false
         if (shown.target != want) {
             shownRun?.cancel()
             shown.to(want)
@@ -525,7 +547,7 @@ class LapsView(ctx: Context) : View(ctx) {
             if (i < 0) break
             // The newest comes in from above; the one pushed past the 4th fades away under it.
             val y = top + (k - k0) * rowH
-            val a = when (k) { 0 -> 1f - k0; ROWS -> k0; else -> 1f }.coerceIn(0f, 1f)
+            val a = when (k) { 0 -> 1f - k0; ROWS -> k0; else -> 1f }.coerceIn(0f, 1f) * (if (leaving) g else 1f)
             if (a <= 0.01f) continue
             val mid = y + rowH / 2f + 5 * d
             val color = when (i) { ext?.first -> Retro.TEAL; ext?.second -> Retro.BRICK; else -> Retro.INK }
