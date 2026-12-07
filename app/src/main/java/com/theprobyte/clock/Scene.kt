@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.view.View
 import java.time.LocalTime
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -35,6 +36,12 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
     /** The whole sky, fading in the first time home opens. */
     private val shown = Motion.bloom(0f)
     private val clock = Motion.Clock()
+    /** How lively the stopwatch's rings and the timers' embers are (0 still, 1 running), easing between the two. */
+    private val watchLive = Motion.gentle(-1f)
+    private val timersLive = Motion.gentle(-1f)
+    /** Where the rings and the embers are in their rise: carried on at the speed of the moment, so a change of speed never jumps. */
+    private var ringPhase = 0f
+    private var emberPhase = 0f
     private val t0 = SystemClock.uptimeMillis()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -152,6 +159,12 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
         if (!a && was >= 0 && k.value >= 1f) was = -1
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         val all = shown.value.coerceIn(0f, 1f)
+        if (watchLive.value < 0f) watchLive.snap(if (running) 1f else 0f) else watchLive.to(if (running) 1f else 0f)
+        if (timersLive.value < 0f) timersLive.snap(if (timersRunning) 1f else 0f) else timersLive.to(if (timersRunning) 1f else 0f)
+        watchLive.step(dt, nowMs); timersLive.step(dt, nowMs)
+        val step = dt.coerceAtMost(0.1f)
+        ringPhase = (ringPhase + step * (0.06f + 0.1f * watchLive.value.coerceIn(0f, 1f))) % 1000f
+        emberPhase = (emberPhase + step * (0.6f + 0.4f * timersLive.value.coerceIn(0f, 1f))) % 1000f
         if (c.isHardwareAccelerated) {
             // Drawn once into a node: shown here, and again small, blurred and dimmed for the frosted panels over it.
             skyNode.setPosition(0, 0, width, height)
@@ -448,15 +461,15 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
         centre(2, mid)
         val x = mid[0]; val y = mid[1]
         val far = maxOf(width, height) * 0.75f
-        soft(c, x, y, 220 * d, Retro.MUSTARD, (if (running) 0.07f else 0.035f) * a)
+        val lv = watchLive.value.coerceIn(0f, 1f)
+        soft(c, x, y, 220 * d, Retro.MUSTARD, (0.035f + 0.035f * lv) * a)
         line.shader = null
         line.strokeWidth = 1.4f * d
-        val speed = if (running) 0.16f else 0.06f
         for (i in 0 until 5) {
-            val q = (t * speed + i / 5f) % 1f
+            val q = (ringPhase + i / 5f) % 1f
             val r = 130 * d + q * far
             val fade = (1f - q) * (1f - q)
-            line.color = Retro.withAlpha(if (i % 2 == 0) Retro.MUSTARD else Retro.TEAL, a * fade * (if (running) 0.22f else 0.12f))
+            line.color = Retro.withAlpha(if (i % 2 == 0) Retro.MUSTARD else Retro.TEAL, a * fade * (0.12f + 0.1f * lv))
             c.drawCircle(x, y, r, line)
         }
         stars(c, t, a * 0.5f, 24, 0.4f)
@@ -465,19 +478,25 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
     private fun embers(c: Canvas, t: Float, a: Float) {
         wash(c, Color.parseColor("#6E3A2A"), 0.3f * a)
         centre(3, mid)
-        val hot = timersRunning
-        val n = if (hot) 40 else 22
-        val speed = if (hot) 1f else 0.6f
-        // They rise from the foot of the screen and die out at the dial's top, never over the timers above it.
+        val hk = timersLive.value.coerceIn(0f, 1f)
+        // They rise from the foot of the screen and die out at the dial's top, never over the timers above it,
+        // and fade before they reach the dial: only ever behind and around it, never showing through it.
         val from = height * 0.97f
         val to = mid[2] + 10 * d
         val rise = (from - to).coerceAtLeast(40 * d)
-        for (i in 0 until n) {
-            val sp = (0.09f + 0.1f * hash(i, 41)) * speed
-            val q = (t * sp + hash(i, 42)) % 1f
+        val dialR = (mid[1] - mid[2] - 14 * d).coerceAtLeast(0f)
+        for (i in 0 until 40) {
+            // The 18 beyond the usual 22 come in (and go) with the timers running.
+            val more = if (i < 22) 1f else hk
+            if (more <= 0.01f) continue
+            val sp = 0.09f + 0.1f * hash(i, 41)
+            val q = (emberPhase * sp + hash(i, 42)) % 1f
             val y = from - rise * q
             val x = hash(i, 43) * width + 22 * d * sin(t * (0.4f + 0.6f * hash(i, 44)) + i * 1.3f)
-            val life = sin(q * PI.toFloat())
+            val off = hypot(x - mid[0], y - mid[1]) - dialR
+            val clear = (off / (18 * d)).coerceIn(0f, 1f)
+            if (clear <= 0f) continue
+            val life = sin(q * PI.toFloat()) * clear * more
             val flick = 0.75f + 0.25f * sin(t * (5f + 4f * hash(i, 45)) + i)
             val tone = Retro.blend(Retro.MUSTARD, Retro.ORANGE, hash(i, 46))
             val r = (1.2f + 1.8f * hash(i, 47)) * d
@@ -486,7 +505,7 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
             dot.color = Retro.withAlpha(tone, a * 0.7f * life * flick)
             c.drawCircle(x, y, r, dot)
         }
-        soft(c, mid[0], mid[1], 200 * d, Retro.ORANGE, (if (hot) 0.06f else 0.03f) * a)
+        soft(c, mid[0], mid[1], 200 * d, Retro.ORANGE, (0.03f + 0.03f * hk) * a)
     }
 
     private val ribbon = Paint(Paint.ANTI_ALIAS_FLAG)
