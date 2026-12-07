@@ -29,6 +29,9 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
     private val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val knob = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val lit = android.graphics.Path()
+    private val shade = android.graphics.Path()
+    private val bite = android.graphics.Path()
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
     private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Fonts.bodyMedium; fontFeatureSettings = "tnum" }
     private val rf = RectF()
@@ -263,11 +266,19 @@ class TimeDial(ctx: Context, hour: Int, minute: Int, private val onChange: (Int,
             }
         }
         knob.color = warm
-        c.drawCircle(hx, hy, hr, knob)
-        if (dayK < 0.99f) {
-            // The moon's dark side, coming over as night falls.
-            knob.color = Retro.withAlpha(Retro.BG, 1f - dayK)
-            c.drawCircle(hx + hr * 0.45f, hy - hr * 0.3f, hr * 0.85f, knob)
+        if (dayK >= 0.99f) c.drawCircle(hx, hy, hr, knob)
+        else {
+            // The moon: its lit crescent whole, the rest of the disc fading out as night falls (the glass shows
+            // through it, never a dark circle).
+            lit.reset(); shade.reset(); bite.reset()
+            lit.addCircle(hx, hy, hr, android.graphics.Path.Direction.CW)
+            shade.addCircle(hx, hy, hr, android.graphics.Path.Direction.CW)
+            bite.addCircle(hx + hr * 0.45f, hy - hr * 0.3f, hr * 0.85f, android.graphics.Path.Direction.CW)
+            lit.op(bite, android.graphics.Path.Op.DIFFERENCE)
+            shade.op(bite, android.graphics.Path.Op.INTERSECT)
+            c.drawPath(lit, knob)
+            knob.color = Retro.withAlpha(warm, 0.08f + 0.92f * dayK)
+            c.drawPath(shade, knob)
         }
         // The time, big, in the glass.
         big.typeface = Fonts.display

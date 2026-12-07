@@ -49,6 +49,9 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val path = Path()
+    private val moonLit = Path()
+    private val moonBite = Path()
+    private var moonAt = Float.NaN
     private val clouds = arrayOfNulls<Path>(3)
     private val ray = Path()
     private val at = IntArray(2)
@@ -287,12 +290,22 @@ class Scene(ctx: Context, private val screen: Screen, private val focusOf: (Int)
     private fun moon(c: Canvas, a: Float) = moon(c, a, width * 0.8f, height * 0.1f)
 
     private fun moon(c: Canvas, a: Float, x: Float, y: Float, k: Float = 1f) {
+        val r = 17 * d * k
         soft(c, x, y, 90 * d * k, Color.parseColor("#9FB4E8"), 0.1f * a)
+        // The dark side only just there (as earthshine), so the sky shows through it: never a hole.
+        dot.color = Retro.withAlpha(Color.parseColor("#F4EBD8"), 0.06f * a)
+        c.drawCircle(x, y, r, dot)
+        // The lit crescent: the disc with its shadow cut away (made again only when the moon moves).
+        val at = x * 31f + y * 7f + r
+        if (at != moonAt) {
+            moonAt = at
+            moonLit.reset(); moonBite.reset()
+            moonLit.addCircle(x, y, r, Path.Direction.CW)
+            moonBite.addCircle(x + r * 0.47f, y - r * 0.3f, r * 0.86f, Path.Direction.CW)
+            moonLit.op(moonBite, Path.Op.DIFFERENCE)
+        }
         dot.color = Retro.withAlpha(Color.parseColor("#F4EBD8"), 0.9f * a)
-        c.drawCircle(x, y, 17 * d * k, dot)
-        // The shadow side, in the night's own colour.
-        dot.color = Retro.withAlpha(Retro.BG, a)
-        c.drawCircle(x + 8 * d * k, y - 5 * d * k, 15 * d * k, dot)
+        c.drawPath(moonLit, dot)
     }
 
     private fun drift(c: Canvas, t: Float, a: Float, n: Int, tone: Int, strength: Float, reach: Float) {
