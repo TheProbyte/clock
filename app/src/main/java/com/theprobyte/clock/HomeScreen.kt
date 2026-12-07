@@ -387,20 +387,60 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     private fun glideLift(from: Float, to: Float, done: () -> Unit = {}) {
         liftRun?.cancel()
-        val s = Motion.sheet(from)
+        val s = Motion.gentle(from)
         s.to(to)
         liftRun = Motion.run(this, s, { setLift(it.coerceAtLeast(0f)) }, { liftRun = null; setLift(to); done() })
     }
 
-    /** The answer came: the sun bursts (or just sets, if it didn't work) and the page settles, drawn in again. */
+    /**
+     * The answer came: the sun slows and sinks with the page as it fades, all at once and on one spring, and
+     * what the room says changes in place, the new fading in over the old (nothing taken away and built in).
+     */
     private fun asked(ok: Boolean) {
         if (!isAttachedToWindow) return
         pullSun.finish(ok)
         if (!ok) Weather.trouble?.let { host.note(it) }
-        postDelayed({
-            glideLift(-page.content.translationY, 0f)
-            if (ok && room.pulls) { aside.text = room.aside(); build(true) }
-        }, if (Motion.on) 380L else 0L)
+        glideLift(-page.content.translationY, 0f)
+        if (ok && room.pulls) { aside.text = room.aside(); rebuildSoftly() }
+    }
+
+    /** The weather's sun is up asking (or sinking with the answer). */
+    val asking get() = pullSun.busy
+
+    /** The room built again where it is, the new crossfading over the old (which goes on drawing in the overlay). */
+    private fun rebuildSoftly() {
+        if (!Motion.on) { build(false); return }
+        val old = (0 until body.childCount).map { body.getChildAt(it) }
+        for (v in old) body.overlay.add(v)
+        room.opening = false
+        room.build(body)
+        val fresh = (0 until body.childCount).map { body.getChildAt(it) }
+        for (v in fresh) v.alpha = 0f
+        val s = Motion.gentle(0f)
+        s.to(1f)
+        Motion.run(body, s, { k ->
+            val a = k.coerceIn(0f, 1f)
+            for (v in fresh) v.alpha = a
+            for (v in old) v.alpha = 1f - a
+        }, {
+            for (v in fresh) v.alpha = 1f
+            for (v in old) body.overlay.remove(v)
+        })
+    }
+
+    /**
+     * Asking again with no pull (Pane's weather opening Chime here): the page lifts a little with the sun rising
+     * under it, as if pulled, and the answer comes in the same way. Not again within 2 minutes of the last answer.
+     */
+    fun askAgain() {
+        if (room !is WeatherRoom || lifting || liftRun != null || pullSun.busy || !isLaidOut) return
+        if (!room.pulls) return
+        if (System.currentTimeMillis() - ChimeApp.prefs(context).weatherAt < 2 * 60_000L && Weather.demo == null) return
+        pullSun.dockTop = page.dock.top.toFloat()
+        if (!room.pull { ok -> asked(ok) }) return
+        Buzz.buzz(this, Buzz.Kind.SOFT)
+        pullSun.spin()
+        glideLift(0f, PullSun.HOLD * d)
     }
 
     /** Leaving the room: nothing stays lifted, the sun goes. */

@@ -38,7 +38,8 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
     }
 
     private fun ask(force: Boolean) {
-        Weather.refresh(ctx, force) { if (home.isAttachedToWindow && home.roomAs<WeatherRoom>() === this) home.refresh() }
+        // Unless the sun is up asking (it brings the answer in itself, softly).
+        Weather.refresh(ctx, force) { if (home.isAttachedToWindow && home.roomAs<WeatherRoom>() === this && !home.asking) home.refresh() }
     }
 
     override fun create(v: View) { ask(true); home.refresh() }
@@ -46,12 +47,11 @@ class WeatherRoom(home: HomeScreen) : Room(home) {
     override val pulls get() = Weather.forecast(ctx) != null
 
     override fun pull(done: (Boolean) -> Unit): Boolean {
-        if (Weather.fetching) return false
         // Screenshots: the demo never asks; it only takes a moment, as asking would.
         if (Weather.demo != null) { home.postDelayed({ done(true) }, 1400L); return true }
         ChimeApp.prefs(ctx).weatherAt = 0L
         Weather.refresh(ctx, true) { done(Weather.trouble == null) }
-        return Weather.fetching
+        return true
     }
 
     override fun build(into: LinearLayout) {
@@ -507,39 +507,46 @@ class DaysView(ctx: Context, private val f: Weather.Forecast) : View(ctx) {
 }
 
 /**
- * The sun under the weather as it's pulled up (`HomeScreen`'s lift): it rises from behind the dock with
- * the page, its 12 rays lighting one after another and the whole of it turning with the pull; past the line
- * it glows. Let go there, it turns on its own, its rays breathing in a wave ([spin]); when the answer comes it
- * eases back down behind the dock, fading as it goes ([finish]). Drawn only while something on it moves.
+ * The sun under the weather as it's pulled up (`HomeScreen`'s lift): it rides up with the page from behind the
+ * dock, its 12 rays lighting one after another and the whole of it turning with the pull; past the line its glow
+ * comes up. Let go there ([spin]) and it rides with the page to where it rests, its turning easing up to speed and
+ * its rays starting to breathe in a wave; when the answer comes ([finish]) the turning and breathing ease off and
+ * it sinks with the page as it fades. Nothing in it ever jumps: everything that changes is on a spring. Drawn only
+ * while something on it moves.
  */
 class PullSun(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clock = Motion.Clock()
-    /** How far the page is lifted (px), and where the dock's top is: the sun sits in the gap between. */
+    /** How far the page is lifted (px), and where the dock's top is: the sun sits in the gap between, with the page. */
     var lift = 0f
         set(v) { field = v; invalidate() }
     var dockTop = 0f
-    /** Asking: it turns by itself, and [shown] holds it up while the page sinks. */
+    /** Asking: it turns by itself and breathes until the answer comes. */
     var busy = false
         private set
-    private val turn = Motion.gentle(0f)
-    private var spinFrom = 0L
+    /** Its turn (degrees): with the finger while pulled, then on by itself at [speed]. */
+    private var angle = 0f
+    private val speed = Motion.gentle(0f)
+    /** How much the rays breathe (0 still, 1 a full wave), and where the wave is. */
+    private val breath = Motion.gentle(0f)
+    private var wave = 0f
+    /** Its glow: up once it would ask. */
+    private val lit = Motion.gentle(0f)
     /** Fading at the end: 0 → 1. */
     private val fade = Motion.gentle(0f)
     private var ending = false
     private var good = true
-    /** How up it is while asking (1) and sinking after (to 0); otherwise it follows [lift]. */
-    private val held = Motion.gentle(0f)
 
     init { isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     fun spin() {
         busy = true; ending = false
-        spinFrom = clock.nowMs
-        held.snap(1f)
         fade.snap(0f)
+        speed.to(0.2f)
+        breath.to(1f)
+        lit.to(1f)
         clock.rest()
         invalidate()
     }
@@ -548,60 +555,65 @@ class PullSun(ctx: Context) : View(ctx) {
         if (!busy) return
         good = ok
         ending = true
-        fade.snap(0f); fade.to(1f, 120L, clock.nowMs)
-        held.to(0f)
+        fade.to(1f)
+        speed.to(0f)
+        breath.to(0f)
         if (!Motion.on) stop()
         invalidate()
     }
 
     fun stop() {
         busy = false; ending = false
-        held.snap(0f); fade.snap(0f)
+        fade.snap(0f); speed.snap(0f); breath.snap(0f); lit.snap(0f)
         invalidate()
     }
 
     override fun onDraw(c: Canvas) {
         val dt = clock.dt(); val now = clock.nowMs
-        var moving = false
-        if (busy) moving = held.step(dt, now) or fade.step(dt, now) or true
-        if (ending && fade.value >= 0.995f && held.value <= 0.005f) { busy = false; ending = false; moving = false }
         val line = LINE * d
-        // How up it is: with the page while pulled; while asking, held where the page rests, then sinking.
-        val up = if (busy) (HOLD / LINE) * held.value.coerceIn(0f, 1.2f) else (lift / line)
-        if (up <= 0.001f && !busy) { clock.rest(); return }
         val k = (lift / line).coerceIn(0f, 1f)
+        val armed = busy || k >= 1f
+        if (!busy) lit.to(if (armed) 1f else 0f)
+        var moving = lit.step(dt, now)
+        if (busy) {
+            moving = speed.step(dt, now) or breath.step(dt, now) or fade.step(dt, now) or true
+            angle += speed.value * dt * 1000f
+            wave += dt * 7f
+            if (ending && fade.value >= 0.995f && lift <= 0.5f) { busy = false; ending = false; moving = false; lit.snap(0f) }
+        } else angle = lift / d * 1.6f
+        // As high as the page is lifted, all the way: it rides with the page up, while it asks, and down.
+        val up = lift / line
+        if (up <= 0.001f && !busy) { clock.rest(); return }
         val cx = width / 2f
         val cy = dockTop + 26 * d - up * line * 0.86f
         val r = (8f + 3f * if (busy) 1f else k) * d
-        val spinDeg = if (busy) (now - spinFrom) * 0.22f else lift / d * 1.6f
-        val lit = if (busy) 12 else (k * 12f).toInt()
-        val b = if (ending) fade.value.coerceIn(0f, 1f) else 0f
-        val armed = busy || k >= 1f
+        val rays = if (busy) 12f else k * 12f
+        val b = if (busy) fade.value.coerceIn(0f, 1f) else 0f
+        val gl = lit.value.coerceIn(0f, 1f)
         val sun = if (good || !ending) Retro.MUSTARD else Retro.DIM
 
-        // The glow round it: soft while pulled, brighter once it'll ask.
-        if (armed) {
+        // The glow round it, coming up once it'll ask.
+        if (gl > 0.01f) {
             glow.shader = null
-            glow.color = Retro.withAlpha(sun, 0.16f * (1f - b))
+            glow.color = Retro.withAlpha(sun, 0.16f * gl * (1f - b))
             c.drawCircle(cx, cy, r * 3.2f, glow)
         }
-        // The rays: each lit in turn as it's pulled; asking, they breathe in a wave round it; at the end they settle
-        // and fade with it.
+        // The rays: each lit in turn as it's pulled; asking, they breathe in a wave round it.
         p.strokeWidth = 2.4f * d
+        val bw = breath.value.coerceIn(0f, 1f)
         for (i in 0 until 12) {
-            val a = Math.toRadians((i * 30f + spinDeg).toDouble())
-            val on = if (i < lit) 1f else if (i == lit && !busy) (k * 12f - lit).coerceIn(0f, 1f) else 0f
+            val on = (rays - i).coerceIn(0f, 1f)
             if (on <= 0f) continue
-            val breath = 0.75f + 0.25f * kotlin.math.sin((now - spinFrom) / 140f - i * 0.52f)
-            val wave = if (busy) breath + (1f - breath) * b else 1f
+            val a = Math.toRadians((i * 30f + angle).toDouble())
+            val swell = 1f - 0.25f * bw * (1f - kotlin.math.sin(wave - i * 0.52f))
             val r1 = r + 4 * d
-            val r2 = r1 + 7 * d * on * wave
-            p.color = Retro.withAlpha(sun, (if (armed) 0.95f else 0.6f) * on * (1f - b))
+            val r2 = r1 + 7 * d * on * swell
+            p.color = Retro.withAlpha(sun, (0.6f + 0.35f * gl) * on * (1f - b))
             val ca = kotlin.math.cos(a).toFloat(); val sa = kotlin.math.sin(a).toFloat()
             c.drawLine(cx + ca * r1, cy + sa * r1, cx + ca * r2, cy + sa * r2, p)
         }
         // The sun.
-        p.color = Retro.withAlpha(sun, (0.55f + 0.45f * if (armed) 1f else k) * (1f - b))
+        p.color = Retro.withAlpha(sun, (0.55f + 0.45f * maxOf(k, gl)) * (1f - b))
         c.drawCircle(cx, cy, r, p)
         if (moving && isShown) postInvalidateOnAnimation() else clock.rest()
     }

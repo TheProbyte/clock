@@ -166,7 +166,9 @@ object Weather {
 
     /** Asks again if what's kept is older than half an hour ([force]: now). [done] hears, on the main thread, when it's back. */
     fun refresh(ctx: Context, force: Boolean, done: () -> Unit) {
-        if (demo != null || fetching) return
+        if (demo != null) return
+        // Already asking: asked for again, it hears the same answer.
+        if (fetching) { if (force) waiting.add(done); return }
         val p = ChimeApp.prefs(ctx)
         if (!force && p.weatherJson != null && System.currentTimeMillis() - p.weatherAt < 30 * 60_000L) return
         val app = ctx.applicationContext
@@ -208,7 +210,12 @@ object Weather {
                     p.weatherPlace = where.name
                 }
                 done()
+                val also = ArrayList(waiting); waiting.clear()
+                for (w in also) w()
             }
         }.start()
     }
+
+    /** Those who asked again while an answer was already on its way. */
+    private val waiting = ArrayList<() -> Unit>()
 }
