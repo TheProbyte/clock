@@ -20,6 +20,8 @@ object Intents {
     const val SHOW_TIMERS_INSIDE = "com.theprobyte.clock.SHOW_TIMERS"
     const val SHOW_STOPWATCH_INSIDE = "com.theprobyte.clock.SHOW_STOPWATCH"
     const val SHOW_WORLD_INSIDE = "com.theprobyte.clock.SHOW_WORLD"
+    /** The weather, asked again as it opens (Pane's weather opens it; anyone may: it shows and asks, nothing more). */
+    const val SHOW_WEATHER_INSIDE = "com.theprobyte.clock.SHOW_WEATHER"
     const val NEW_ALARM_INSIDE = "com.theprobyte.clock.NEW_ALARM"
     const val NEW_TIMER_INSIDE = "com.theprobyte.clock.NEW_TIMER"
 
@@ -30,6 +32,7 @@ object Intents {
             SHOW_TIMERS_INSIDE, AlarmClock.ACTION_SHOW_TIMERS, NEW_TIMER_INSIDE -> 3
             SHOW_STOPWATCH_INSIDE -> 2
             SHOW_WORLD_INSIDE -> 4
+            SHOW_WEATHER_INSIDE -> 1
             else -> return
         }
         a.popTo { it is HomeScreen }
@@ -37,6 +40,8 @@ object Intents {
         home.go(room, animate = false)
         if (i.action == NEW_ALARM_INSIDE) a.push(EditorScreen(a, null))
         if (i.action == NEW_TIMER_INSIDE) home.roomAs<TimersRoom>()?.create(home)
+        // Once the room is up on the screen, the sun rises and it asks again.
+        if (i.action == SHOW_WEATHER_INSIDE) home.postDelayed({ home.askAgain() }, 450L)
     }
 
     /** Calendar's days (Sunday = 1 … Saturday = 7) as Chime's bits (Monday = bit 0). */

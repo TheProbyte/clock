@@ -61,6 +61,11 @@
                 <action android:name="android.intent.action.SHOW_TIMERS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Pane's weather: Chime's weather room, asked again as it opens. -->
+            <intent-filter>
+                <action android:name="com.theprobyte.clock.SHOW_WEATHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Other apps' alarms and timers (the Assistant, Bloom, Notes' "timer 10 min"). -->
