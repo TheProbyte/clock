@@ -45,8 +45,8 @@ class WorldRoom(home: HomeScreen) : Room(home) {
         val there = ZoneId.of(c.zone)
         val light = Cities.light(c, now)
         val box = Ui.vbox(ctx)
-        val tint = when (light) { Cities.Light.DAY -> Retro.MUSTARD; Cities.Light.DUSK -> Retro.ORANGE; Cities.Light.NIGHT -> Retro.TEAL }
-        box.background = Glass(24 * d, d).apply { glow = Retro.withAlpha(tint, 0.5f); glowX = 38 * d; glowY = 36 * d }
+        // Plain frosted glass: no light round the city's sky.
+        box.background = Glass(24 * d, d)
         box.setPadding((14 * d).toInt(), (11 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
         val r = Ui.hbox(ctx)
         r.gravity = Gravity.CENTER_VERTICAL
