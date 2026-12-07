@@ -88,6 +88,7 @@ object DebugHooks {
             "city_held" -> { ChimeApp.prefs(a).cities = demoCities; val h = home(a, 4); h.postDelayed({ h.roomAs<WorldRoom>()?.demoHold() }, 900) }
             "timers" -> { Timers.onDial = 10L; home(a, 3) }
             "timer_set" -> { val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDial(25) }, 300) }
+            "timer_drag" -> { Timers.onDial = 10L; val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoDrag(80f) }, 1400) }
             "timer_lift" -> { Timers.onDial = 10L; val h = home(a, 3); h.postDelayed({ h.roomAs<TimersRoom>()?.demoLift(0.5f) }, 1400) }
             "stopwatch" -> home(a, 2)
             "world" -> { ChimeApp.prefs(a).cities = demoCities; home(a, 4) }

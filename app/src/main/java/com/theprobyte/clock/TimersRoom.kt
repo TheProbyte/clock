@@ -67,6 +67,9 @@ class TimersRoom(home: HomeScreen) : Room(home) {
     /** Opens the first timer's details, as a hold would (for screenshots). */
     fun demoHold() { val row = shown.values.firstOrNull() ?: return; Store.timer(ctx, row.id)?.let { menu(row, it) } }
 
+    /** Screenshots: the dial's timer held swiped up by [dp] (a slow swipe, half spread). */
+    fun demoDrag(dp: Float) = dial?.demoDrag(dp)
+
     /** Screenshots: the dial turned to [m] minutes. */
     fun demoDial(m: Int) = dial?.show(m)
 
@@ -628,6 +631,9 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
 
     /** Screenshots: the dial set to [m] minutes. */
     fun show(m: Int) { at = m.toFloat(); lastWhole = m; contentDescription = said(); invalidate() }
+
+    /** Screenshots: its timer held swiped up by [dp], as a finger would hold it. */
+    fun demoDrag(dp: Float) { lifting = true; liftY = -dp * d; follow(); invalidate() }
 
     /** Its timer has gone up as glass: the dial lets it go at once (the glass carries it), no fading copy. */
     fun letGo() { lastSeen = null; liftY = 0f; lifting = false; liftingBack = false; invalidate() }
