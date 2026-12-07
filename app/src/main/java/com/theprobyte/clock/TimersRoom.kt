@@ -87,7 +87,26 @@ class TimersRoom(home: HomeScreen) : Room(home) {
             if (t.ringing) Timers.reset(ctx, id) else Timers.toggle(ctx, id)
         }
         override fun details(v: View, id: Long) { Store.timer(ctx, id)?.let { menu(v, it) } }
-        override fun sendUp(id: Long, from: TimerDial.Shape) = lift(id, from) { Timers.onDial = 0L }
+        override fun sendUp(id: Long, from: TimerGhost.State) = lift(id, from) { Timers.onDial = 0L }
+        override fun drag(id: Long, from: TimerGhost.State, bar: TimerGhost.State, f: Float) {
+            val dl = dial ?: return
+            if (!home.isAttachedToWindow) return
+            val at = FloatArray(2)
+            spot(dl, at, laid = false)
+            val a = from.moved(at[0], at[1]); val b = bar.moved(at[0], at[1])
+            var g = ghost
+            if (g == null || g.id != id || g.flying) {
+                g?.land()
+                g = TimerGhost(ctx, id, a)
+                ghost = g
+                home.addView(g, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            }
+            g.follow(a, b, f)
+        }
+        override fun dragEnd() {
+            val g = ghost ?: return
+            if (!g.flying) { g.land(); ghost = null }
+        }
     }
 
     override fun build(into: LinearLayout) {
@@ -182,15 +201,17 @@ class TimersRoom(home: HomeScreen) : Room(home) {
      * Timer [id] leaves the dial as glass ([from], where the dial drew it) and glides up into its bar: [change]
      * takes it off the dial (or puts the next one on), the bars make room, and the glass lands on its bar.
      */
-    private fun lift(id: Long, from: TimerDial.Shape, force: Boolean = false, change: () -> Unit) {
+    private fun lift(id: Long, from: TimerGhost.State, force: Boolean = false, change: () -> Unit) {
         val dl = dial
-        if (dl == null || (!Motion.on && !force) || !home.isAttachedToWindow) { change(); fill(true); return }
-        ghost?.land()
-        val at = FloatArray(2)
-        spot(dl, at, laid = false)
-        val g = TimerGhost(ctx, id, from.moved(at[0], at[1]))
+        if (dl == null || (!Motion.on && !force) || !home.isAttachedToWindow) { ghost?.land(); ghost = null; dl?.letGo(); change(); fill(true); return }
+        // Swiped up by hand, the glass is already on its way (spread as far as the finger took it): it carries on.
+        val g = ghost?.takeIf { it.id == id && !it.flying } ?: run {
+            ghost?.land()
+            val at = FloatArray(2)
+            spot(dl, at, laid = false)
+            TimerGhost(ctx, id, from.moved(at[0], at[1])).also { home.addView(it, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) }
+        }
         ghost = g
-        home.addView(g, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         arriving.add(id)
         dl.letGo()
         change()
@@ -202,7 +223,7 @@ class TimersRoom(home: HomeScreen) : Room(home) {
                 home.viewTreeObserver.removeOnPreDrawListener(this)
                 val p = FloatArray(2)
                 spot(row, p, laid = true)
-                g.fly(TimerGhost.bar(row, p[0], p[1], d)) {
+                g.fly(TimerGhost.bar(p[0], p[1], row.width.toFloat(), row.height.toFloat(), d)) {
                     arriving.remove(id)
                     if (ghost === g) ghost = null
                     // The real bar comes up under the glass as the glass lets go.
@@ -527,13 +548,11 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         fun keypad(v: View)
         fun toggle(id: Long)
         fun details(v: View, id: Long)
-        fun sendUp(id: Long, from: Shape)
-    }
-
-    /** Where the dial draws its timer: the glass disc, the ring and the time (for the glass that glides up). */
-    class Shape(val cx: Float, val cy: Float, val half: Float, val ringR: Float, val ringW: Float,
-                val textCx: Float, val textBase: Float, val textSize: Float) {
-        fun moved(dx: Float, dy: Float) = Shape(cx + dx, cy + dy, half, ringR, ringW, textCx + dx, textBase + dy, textSize)
+        fun sendUp(id: Long, from: TimerGhost.State)
+        /** Being swiped up: the glass [f] of the way from the dial's disc ([from]) to a bar ([bar]), at the finger. */
+        fun drag(id: Long, from: TimerGhost.State, bar: TimerGhost.State, f: Float)
+        /** Let go short: it has come back down into the dial. */
+        fun dragEnd()
     }
 
     private val d = resources.displayMetrics.density
@@ -616,6 +635,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
     /** Timer [id] on the dial (0: none, it sets a new one). */
     fun hold(id: Long, animate: Boolean) {
         if (id == showing) return
+        if (lifting || liftingBack) acts.dragEnd()
         val was = showing
         showing = id
         share.snap(-1f)
@@ -651,14 +671,24 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
     private val inner get() = outer - 34 * d
     private val textSize get() = (inner * 0.42f).coerceAtMost(58 * d)
 
-    /** How small the timer gets as it's swiped up (1 resting, smaller as it goes). */
-    private fun liftScale() = 1f - 0.3f * (-liftY / (170 * d)).coerceIn(0f, 1f)
+    /** How far a swipe up has spread the timer into its bar: 0 resting, 1 a bar (eased, so it starts and ends softly). */
+    private fun spread(): Float {
+        val x = (-liftY / (150 * d)).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
 
-    /** Where the timer is drawn now (swiped up a way, or resting). */
-    fun shape(): Shape {
-        val sc = liftScale()
-        val y = cy + liftY
-        return Shape(cx, y, inner * sc, (outer - 17 * d) * sc, 6 * d * sc, cx, y + textSize * 0.3f * sc, textSize * sc)
+    /** The timer as the dial draws it, in the dial's own place (its disc, ring and time), moved [dy] up or down. */
+    fun shape(dy: Float = 0f): TimerGhost.State {
+        val y = cy + dy
+        return TimerGhost.State(cx - inner, y - inner, cx + inner, y + inner, inner, cx, y, outer - 17 * d, 6 * d,
+            cx, 0.5f, y + textSize * 0.3f, textSize, 0f, cx)
+    }
+
+    /** The glass as it follows a swipe up: spread [spread] of the way into a bar, its middle at the finger. */
+    private fun follow() {
+        if (showing == 0L) return
+        val y = liftY
+        acts.drag(showing, shape(y), TimerGhost.bar(0f, cy + y - 32 * d, width.toFloat(), 64 * d, d), spread())
     }
 
     private fun angleOf(x: Float, y: Float) = Math.toDegrees(atan2((y - cy).toDouble(), (x - cx).toDouble())).toFloat()
@@ -790,6 +820,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
                     val y = if (dy < 0f) dy else dy * 0.2f
                     liftV = liftV * 0.6f + ((y - liftY) / dt) * 0.4f
                     liftY = y.coerceAtMost(0f)
+                    follow()
                     invalidate()
                 }
             }
@@ -807,8 +838,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
                 if (lifting) {
                     lifting = false
                     if (e.actionMasked == MotionEvent.ACTION_UP && (liftY < -64 * d || liftV < -900 * d)) {
-                        val from = shape()
-                        liftY = 0f
+                        val from = shape(liftY)
                         acts.sendUp(showing, from)
                     } else {
                         liftBack.snap(liftY, liftV)
@@ -875,6 +905,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         if (liftingBack) {
             if (liftBack.step(dt, nowMs)) moving = true else liftingBack = false
             liftY = liftBack.value.coerceAtMost(0f)
+            if (liftingBack && liftY < -0.5f) follow() else { liftY = 0f; liftingBack = false; acts.dragEnd() }
         }
         if (press.step(dt, nowMs)) moving = true
         if (mode.step(dt, nowMs)) moving = true
@@ -894,9 +925,8 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
             disc.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.075f), Retro.withAlpha(Retro.INK, 0.025f), android.graphics.Shader.TileMode.CLAMP)
             rim.shader = android.graphics.LinearGradient(0f, cy - inner, 0f, cy + inner, Retro.withAlpha(Retro.INK, 0.22f), Retro.withAlpha(Retro.INK, 0f), android.graphics.Shader.TileMode.CLAMP)
         }
-        // Swiped up, the timer (disc, ring, ticks and time) goes up with the finger, getting smaller.
-        val lifted = liftY < -0.5f && t != null
-        if (lifted) { c.save(); val sc = liftScale(); c.translate(0f, liftY); c.scale(sc, sc, cx, cy) }
+        // Swiped up, the timer is the glass following the finger (`TimerGhost`): the dial stays, bare, under it.
+        val lifted = (lifting || liftingBack) && liftY < -0.5f && t != null
         val pk = press.value.coerceIn(0f, 1.2f)
         val ir = inner * (1f - 0.04f * pk)
         c.drawCircle(cx, cy, ir, disc)
@@ -926,7 +956,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
             val long = i % 5 == 0
             val unlit = Retro.withAlpha(Retro.INK, (if (long) 0.34f else 0.14f))
             // A timer's ticks are lit for the time it has left, going out as it goes (round the same way as its bar's ring).
-            val lit = m1 > 0f && sk > 0f && (i == 0 || i > (1f - sk) * 60f)
+            val lit = !lifted && m1 > 0f && sk > 0f && (i == 0 || i > (1f - sk) * 60f)
             tick.color = if (lit) Retro.blend(unlit, Retro.withAlpha(tone, (if (long) 0.95f else 0.7f) * runK), m1) else unlit
             if (rv < 1f) tick.color = Retro.withAlpha(tick.color, Ticks.arrive(rv, i))
             tick.strokeWidth = (if (long) 2f else 1.4f) * d
@@ -937,7 +967,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         rf.set(cx - tr, cy - tr, cx + tr, cy + tr)
 
         // Setting: how far it's turned (whole hours as a full faint ring, the minutes over it), the knob, the length.
-        if (m0 > 0.01f) {
+        if (m0 > 0.01f && !lifted) {
             val m = at.coerceIn(0f, most)
             val hours = (m / 60f).toInt()
             val part = m - hours * 60
@@ -969,7 +999,7 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
         }
 
         // A timer: its ring draining round, a dot at its end, the time left big, and what a tap does.
-        if (t != null && m1 > 0.01f) {
+        if (t != null && m1 > 0.01f && !lifted) {
             ring.strokeWidth = 6 * d
             ring.color = Retro.withAlpha(tone, 0.85f * m1 * runK)
             if (sk > 0.001f) c.drawArc(rf, -90f, -360f * sk, false, ring)
@@ -1006,30 +1036,46 @@ class TimerDial(ctx: Context, private val acts: Acts) : View(ctx) {
                 c.drawLine(cx, my, cx + 7 * d, my + 4 * d, tick)
             }
         }
-        if (lifted) c.restore()
         if ((moving || t?.running == true && share.value != share.target) && isShown) postInvalidateOnAnimation() else clock.rest()
     }
 }
 
 /**
- * The dial's timer gliding up into its bar: glass (frosted, as every panel) that starts as the dial's disc
- * with its ring and time where the dial drew them, and becomes the bar, the ring shrinking to the bar's small
- * one and the time sliding to the bar's right, its name and when it ends coming in. The real bar shows under
+ * The dial's timer as glass on its way up into its bar (frosted, as every panel): the dial's disc with its ring
+ * and time, spreading into the bar, the ring shrinking to the bar's small one and the time sliding to the bar's
+ * right, its name and when it ends coming in. Swiped up by hand it follows the finger, spread as far as the
+ * finger has taken it ([follow]); let go, it carries on from there into the real bar ([fly]), which shows under
  * it as it lands, and it goes.
  */
 @SuppressLint("ViewConstructor")
-class TimerGhost(ctx: Context, private val id: Long, private val from: TimerDial.Shape) : View(ctx) {
-    /** Where it lands: the bar's box and where its ring and time sit. */
-    class Bar(val l: Float, val t: Float, val r: Float, val b: Float, val ringX: Float, val ringR: Float, val ringW: Float,
-              val textRight: Float, val textBase: Float, val textSize: Float, val wordsX: Float)
+class TimerGhost(ctx: Context, val id: Long, start: State) : View(ctx) {
+    /**
+     * One moment of it: the glass box and its corners, the ring, the time (at [textX], [textAnchor] of its width
+     * left of there: ½ centred on the dial, 1 to the bar's right) and how far its name and end time are in.
+     */
+    class State(val l: Float, val t: Float, val r: Float, val b: Float, val radius: Float,
+                val ringX: Float, val ringY: Float, val ringR: Float, val ringW: Float,
+                val textX: Float, val textAnchor: Float, val textBase: Float, val textSize: Float,
+                val words: Float, val wordsX: Float) {
+        fun moved(dx: Float, dy: Float) = State(l + dx, t + dy, r + dx, b + dy, radius, ringX + dx, ringY + dy, ringR, ringW,
+            textX + dx, textAnchor, textBase + dy, textSize, words, wordsX + dx)
+
+        companion object {
+            private fun m(a: Float, b: Float, f: Float) = a + (b - a) * f
+            fun lerp(a: State, b: State, f: Float) = State(m(a.l, b.l, f), m(a.t, b.t, f), m(a.r, b.r, f), m(a.b, b.b, f), m(a.radius, b.radius, f),
+                m(a.ringX, b.ringX, f), m(a.ringY, b.ringY, f), m(a.ringR, b.ringR, f), m(a.ringW, b.ringW, f),
+                m(a.textX, b.textX, f), m(a.textAnchor, b.textAnchor, f), m(a.textBase, b.textBase, f), m(a.textSize, b.textSize, f),
+                m(a.words, b.words, f), m(a.wordsX, b.wordsX, f))
+        }
+    }
 
     companion object {
-        /** Where the bar [row] (at [x], [y] on home) draws its ring and time (as `TimerFace` does). */
-        fun bar(row: View, x: Float, y: Float, d: Float): Bar {
-            val h = row.height.toFloat()
+        /** A bar [w] by [h] at [x], [y], with its ring and time where `TimerFace` draws them. */
+        fun bar(x: Float, y: Float, w: Float, h: Float, d: Float): State {
             val cy = y + h / 2f
             val ringX = x + 10 * d + 23 * d
-            return Bar(x, y, x + row.width, y + h, ringX, 19 * d, 3.5f * d, x + row.width - 6 * d - 46 * d - 6 * d, cy + 9 * d, 26 * d, ringX + 19 * d + 12 * d)
+            return State(x, y, x + w, y + h, 22 * d, ringX, cy, 19 * d, 3.5f * d,
+                x + w - 6 * d - 46 * d - 6 * d, 1f, cy + 9 * d, 26 * d, 1f, ringX + 19 * d + 12 * d)
         }
     }
 
@@ -1042,46 +1088,64 @@ class TimerGhost(ctx: Context, private val id: Long, private val from: TimerDial
     private val clock = Motion.Clock()
     private val k = Motion.gentle(0f)
     private val fade = Motion.gentle(1f)
-    private var to: Bar? = null
+    private var from = start
+    private var to: State? = null
     private var landed: () -> Unit = {}
     private var leaving = false
-    private var held = -1f
+    /** How far along while a finger (or a screenshot) holds it; -1 once it flies on its own. */
+    private var held = 0f
+    /** Let go into its bar: it moves on its own now. */
+    var flying = false
+        private set
 
     init { isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     override fun verifyDrawable(who: android.graphics.drawable.Drawable) = who === glass || super.verifyDrawable(who)
 
-    fun fly(bar: Bar, then: () -> Unit) {
+    /** Following a finger: [f] of the way from [a] to [b]. */
+    fun follow(a: State, b: State, f: Float) {
+        from = a; to = b; held = f.coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    /** Where it is now. */
+    private fun now(): State {
+        val t = to ?: return from
+        val f = if (held >= 0f) held else k.value.coerceIn(0f, 1.05f)
+        return State.lerp(from, t, f)
+    }
+
+    /** On into its bar from wherever it is, then [then] (the bar shows under it) and it fades. */
+    fun fly(bar: State, then: () -> Unit) {
+        from = now()
         to = bar
         landed = then
-        k.to(1f)
+        held = if (pinned) held else -1f
+        flying = true
+        k.snap(0f); k.to(1f)
         clock.rest()
         postInvalidateOnAnimation()
     }
 
-    /** Screenshots: held [f] of the way. */
-    fun hold(f: Float) { held = f; invalidate() }
+    /** Screenshots: held [f] of the way (and kept there when it's told where to fly). */
+    private var pinned = false
+    fun hold(f: Float) { held = f; pinned = true; invalidate() }
 
     /** Lets go at once (another glide started, or nowhere to land). */
     fun land() { (parent as? android.view.ViewGroup)?.removeView(this) }
 
-    private fun lerp(a: Float, b: Float, f: Float) = a + (b - a) * f
-
     override fun onDraw(c: Canvas) {
-        val dt = clock.dt(); val now = clock.nowMs
-        var moving = k.step(dt, now)
-        if (leaving) moving = fade.step(dt, now) or moving
-        val bar = to
-        val f = if (held >= 0f) held else if (bar == null) 0f else k.value.coerceIn(0f, 1.05f)
-        val e = f.coerceIn(0f, 1f)
+        val dt = clock.dt(); val nowMs = clock.nowMs
+        var moving = flying && k.step(dt, nowMs)
+        if (leaving) moving = fade.step(dt, nowMs) or moving
         val t = Store.timer(context, id)
         val fk = if (leaving) fade.value.coerceIn(0f, 1f) else 1f
         if (fk <= 0.01f) { land(); return }
         // Letting go, all of it fades as one (its grain and edge light too).
         if (fk < 1f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * fk).toInt())
-        try { drawGlass(c, bar, f, e, t) } finally { if (fk < 1f) c.restore() }
+        try { drawGlass(c, now(), t) } finally { if (fk < 1f) c.restore() }
         if (held >= 0f) return
-        if (!moving && bar != null && !leaving) {
+        if (!moving && flying && !leaving) {
             // Landed: the bar shows under it, and it fades.
             leaving = true
             landed()
@@ -1091,46 +1155,37 @@ class TimerGhost(ctx: Context, private val id: Long, private val from: TimerDial
         if (moving && isShown) postInvalidateOnAnimation() else clock.rest()
     }
 
-    private fun drawGlass(c: Canvas, bar: Bar?, f: Float, e: Float, t: Timer?) {
-        val alpha = 1f
-        // The glass: the dial's disc (a circle) becoming the bar (a long rounded box).
-        val l0 = from.cx - from.half; val t0 = from.cy - from.half; val r0 = from.cx + from.half; val b0 = from.cy + from.half
-        val l = lerp(l0, bar?.l ?: l0, f); val tp = lerp(t0, bar?.t ?: t0, f)
-        val r = lerp(r0, bar?.r ?: r0, f); val b = lerp(b0, bar?.b ?: b0, f)
-        glass.radius = lerp(from.half, 22 * d, e)
-        glass.setBounds(l.toInt(), tp.toInt(), r.toInt(), b.toInt())
+    private fun drawGlass(c: Canvas, s: State, t: Timer?) {
+        // The glass: the dial's disc (a circle) spreading into the bar (a long rounded box).
+        glass.radius = s.radius.coerceAtMost((s.b - s.t) / 2f).coerceAtLeast(0f)
+        glass.setBounds(s.l.toInt(), s.t.toInt(), s.r.toInt(), s.b.toInt())
         glass.draw(c)
         if (t == null) return
         val left = t.remaining(SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         val share = if (t.total > 0) (left.toFloat() / t.total).coerceIn(0f, 1f) else 0f
         // The ring: the dial's big one shrinking to the bar's small one at its left.
-        val rx = lerp(from.cx, bar?.ringX ?: from.cx, f)
-        val ry = lerp(from.cy, ((bar?.t ?: t0) + (bar?.b ?: b0)) / 2f, f)
-        val rr = lerp(from.ringR, bar?.ringR ?: from.ringR, f)
-        ring.strokeWidth = lerp(from.ringW, bar?.ringW ?: from.ringW, f)
-        ring.color = Retro.withAlpha(Retro.INK, 0.08f * alpha)
-        c.drawCircle(rx, ry, rr, ring)
-        ring.color = Retro.withAlpha(if (t.ringing) Retro.BRICK else Retro.MUSTARD, alpha * (if (t.running) 1f else 0.6f))
-        rf.set(rx - rr, ry - rr, rx + rr, ry + rr)
+        ring.strokeWidth = s.ringW
+        ring.color = Retro.withAlpha(Retro.INK, 0.08f)
+        c.drawCircle(s.ringX, s.ringY, s.ringR, ring)
+        ring.color = Retro.withAlpha(if (t.ringing) Retro.BRICK else Retro.MUSTARD, if (t.running) 1f else 0.6f)
+        rf.set(s.ringX - s.ringR, s.ringY - s.ringR, s.ringX + s.ringR, s.ringY + s.ringR)
         // The ring drains the same way round on the dial and the bar.
         c.drawArc(rf, -90f, -360f * share, false, ring)
         // The time: from the dial's middle to the bar's right.
         val words = if (t.ringing) "Done" else Words.span(left)
-        big.textSize = lerp(from.textSize, bar?.textSize ?: from.textSize, f)
-        big.color = Retro.withAlpha(if (t.running) Retro.INK else Retro.withAlpha(Retro.INK, 0.6f), alpha)
+        big.textSize = s.textSize
+        big.color = if (t.running) Retro.INK else Retro.withAlpha(Retro.INK, 0.6f)
         val w = big.measureText(words)
-        val endX = (bar?.textRight ?: (from.textCx + w / 2f)) - w
-        val x = lerp(from.textCx - w / 2f, endX, f)
-        c.drawText(words, x, lerp(from.textBase, bar?.textBase ?: from.textBase, f), big)
-        // Its name and when it ends, coming in as it lands.
-        if (bar != null && e > 0.5f) {
-            val a = ((e - 0.5f) * 2f) * alpha
-            val cy = (bar.t + bar.b) / 2f
+        c.drawText(words, s.textX - w * s.textAnchor, s.textBase, big)
+        // Its name and when it ends, coming in as it becomes the bar.
+        if (s.words > 0.5f) {
+            val a = ((s.words - 0.5f) * 2f).coerceIn(0f, 1f)
+            val cy = (s.t + s.b) / 2f
             small.typeface = Fonts.bodyMedium; small.textSize = 14 * d; small.color = Retro.withAlpha(Retro.INK, a)
-            c.drawText(t.label.ifEmpty { Words.length((t.total / 1000).toInt()) }, bar.wordsX, cy - 2 * d, small)
+            c.drawText(t.label.ifEmpty { Words.length((t.total / 1000).toInt()) }, s.wordsX, cy - 2 * d, small)
             small.typeface = Fonts.body; small.textSize = 12 * d; small.color = Retro.withAlpha(Retro.DIM, a)
             val under = if (t.running) "Ends " + Words.clock(context, System.currentTimeMillis() + left) else "Paused"
-            c.drawText(under, bar.wordsX, cy + 15 * d, small)
+            c.drawText(under, s.wordsX, cy + 15 * d, small)
         }
     }
 }
