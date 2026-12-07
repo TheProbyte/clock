@@ -180,7 +180,7 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
 
     /**
      * Hands the song to Spotify (the ringing screen asks too, as Android may only let a screen open it),
-     * with the media volume up to at least half (from a fifth of that, rising, for a gentle alarm). A play
+     * with the media volume up to at least half, or full when always loud (from a fifth of that, rising, for a gentle alarm). A play
      * press after 4 seconds if it's quiet; after 10, still quiet, the phone's alarm sound rings instead.
      */
     private fun spotify(sound: String) {
@@ -189,7 +189,7 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
         try {
             musicFrom = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            musicTo = maxOf(musicFrom, (max + 1) / 2)
+            musicTo = if (ChimeApp.prefs(ctx).loud) max else maxOf(musicFrom, (max + 1) / 2)
             am.setStreamVolume(AudioManager.STREAM_MUSIC, if (rise > 0) maxOf(1, musicTo / 5) else musicTo, 0)
         } catch (e: Exception) { musicFrom = -1 }
         spotifyOn = true
@@ -243,13 +243,19 @@ class Ringer(private val ctx: Context, private val onSilent: () -> Unit) {
         }
     }
 
-    /** An alarm volume turned right down would ring silently: it's raised to half while ringing, and put back after. */
+    /**
+     * Always loud (Settings › Ringing, on unless turned off): the alarm volume goes to its loudest while ringing.
+     * Otherwise an alarm volume turned right down would ring silently, so it's raised to half. Either way it's put back after.
+     */
     private fun louder() {
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         try {
-            if (am.getStreamVolume(AudioManager.STREAM_ALARM) == 0) {
-                raisedFrom = 0
-                am.setStreamVolume(AudioManager.STREAM_ALARM, (am.getStreamMaxVolume(AudioManager.STREAM_ALARM) + 1) / 2, 0)
+            val now = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val want = if (ChimeApp.prefs(ctx).loud) max else if (now == 0) (max + 1) / 2 else now
+            if (want > now) {
+                raisedFrom = now
+                am.setStreamVolume(AudioManager.STREAM_ALARM, want, 0)
             }
         } catch (e: Exception) { raisedFrom = -1 }
     }

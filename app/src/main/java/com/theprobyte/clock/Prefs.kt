@@ -102,6 +102,11 @@ class Prefs(ctx: Context) {
         get() = int("haptics", 1)
         set(v) = put("haptics", v)
 
+    /** Alarms and timers ring at the phone's full alarm volume, whatever it's set to (put back after). */
+    var loud: Boolean
+        get() = bool("loud", true)
+        set(v) = put("loud", v)
+
     /** Pure black behind everything instead of Bloom's warm near-black. */
     var pureBlack: Boolean
         get() = bool("pureBlack", false)
