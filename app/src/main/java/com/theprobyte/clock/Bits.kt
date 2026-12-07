@@ -161,6 +161,7 @@ class HoldRound(ctx: Context, private val glyph: Glyphs.G, private val accent: I
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val r = RectF()
     private var k = 0f
+    private var drain: Motion.Runner? = null
     private var start = 0L
     private var holding = false
     var size = 52
@@ -186,6 +187,8 @@ class HoldRound(ctx: Context, private val glyph: Glyphs.G, private val accent: I
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // Pressed again while the ring was still draining: the drain stops, so the two never fight over it.
+                drain?.cancel(); drain = null
                 holding = true; start = System.currentTimeMillis()
                 Motion.squeeze(this, 0.9f); Press.light(this, e.x, e.y, true)
                 Buzz.buzz(this, Buzz.Kind.SOFT)
@@ -203,12 +206,12 @@ class HoldRound(ctx: Context, private val glyph: Glyphs.G, private val accent: I
         return true
     }
 
+    /** The ring empties from where it got to, quick and straight (the house's leaving spring). */
     private fun drainLater() {
-        val from = k
-        val a = android.animation.ValueAnimator.ofFloat(from, 0f)
-        a.duration = 220
-        a.addUpdateListener { k = it.animatedValue as Float; invalidate() }
-        a.start()
+        drain?.cancel()
+        val s = Motion.leave(k)
+        s.to(0f)
+        drain = Motion.run(this, s, { v -> k = v.coerceIn(0f, 1f); invalidate() }, { drain = null })
     }
 
     override fun onDraw(c: Canvas) {
