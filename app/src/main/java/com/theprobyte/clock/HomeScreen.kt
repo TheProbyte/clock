@@ -856,8 +856,8 @@ class Band(ctx: Context) : View(ctx) {
     private val dots = ArrayList<Long>()
     private var h24 = true
     private var shadedFor = -1f
-    /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now, slowly and evenly. */
-    private val grow = Spring(1f, 9f, 1f)
+    /** Opening: the day draws itself in from 5 AM, the sun travelling along it up to now, easing in and out. */
+    private val grow = Motion.Glide(1900f)
     /** Where now really is while the day draws in (the travelling light is only on its way there). */
     private var trueNow = 0L
     private val growClock = Motion.Clock()
@@ -866,8 +866,7 @@ class Band(ctx: Context) : View(ctx) {
 
     fun reveal() {
         if (!Motion.on) return
-        grow.snap(0f)
-        grow.to(1f, 220L, growClock.nowMs)
+        grow.start(200L)
         growClock.rest()
         postInvalidateOnAnimation()
     }
@@ -936,9 +935,9 @@ class Band(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         if (now == 0L) return
         val realNow = now
-        val gk = if (grow.value < 1f || grow.target < 1f) {
-            if (grow.step(growClock.dt(), growClock.nowMs)) postInvalidateOnAnimation()
-            grow.value.coerceIn(0f, 1f)
+        val gk = if (grow.running) {
+            if (grow.step(growClock.dt())) postInvalidateOnAnimation()
+            grow.value
         } else 1f
         // While it draws in, "now" travels from the band's start.
         now = startMs + ((realNow - startMs) * gk).toLong()
@@ -986,39 +985,41 @@ class Band(ctx: Context) : View(ctx) {
         line.color = Retro.withAlpha(Retro.MUSTARD, 0.9f)
         c.drawPath(gone, line)
 
-        // While the day draws in, a small light travels along it; the sun (or the moon) fades in where now
-        // really is as the light arrives, so nothing swaps on the way past sunrise or sunset.
-        val mk = ((gk - 0.72f) / 0.28f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-        if (mk < 1f) {
-            val hx = nowX; val hy = y(now)
-            glow.shader = android.graphics.RadialGradient(hx, hy, 18 * d, Retro.withAlpha(Retro.MUSTARD, 0.4f * (1f - mk)), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
-            c.drawCircle(hx, hy, 18 * d, glow)
-            p.color = Retro.withAlpha(Retro.MUSTARD, 1f - mk)
-            c.drawCircle(hx, hy, 4.5f * d, p)
-        }
-        if (mk <= 0f) return drawRest(c, gk)
-        val held = now
-        now = trueNow
-        val fx = x(now)
-        if (mk < 1f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * mk).toInt())
-        drawNow(c, fx)
-        if (mk < 1f) c.restore()
-        now = held
+        // While the day draws in, the sun travels along it, easing out to rest where now is: it is the marker
+        // for now all the way (by day it grows into the sun; by night it dims as the moon comes up over it).
+        val ak = ((gk - 0.55f) / 0.45f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        drawNow(c, nowX, ak)
         drawRest(c, gk)
     }
 
-    private fun drawNow(c: Canvas, nowX: Float) {
+    private fun drawNow(c: Canvas, nowX: Float, arrived: Float) {
         val hz = horizon
         val ny = y(now)
-        if (!sun || now in rise..set) {
-            glow.shader = android.graphics.RadialGradient(nowX, ny, 26 * d, Retro.withAlpha(Retro.MUSTARD, 0.45f), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
-            c.drawCircle(nowX, ny, 26 * d, glow)
+        val day = !sun || trueNow in rise..set
+        if (day) {
+            val g = 18 * d + 8 * d * arrived
+            glow.shader = android.graphics.RadialGradient(nowX, ny, g, Retro.withAlpha(Retro.MUSTARD, 0.4f + 0.05f * arrived), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(nowX, ny, g, glow)
             p.color = Retro.MUSTARD
-            c.drawCircle(nowX, ny, 7 * d, p)
+            c.drawCircle(nowX, ny, (4.5f + 2.5f * arrived) * d, p)
         } else {
-            // The sun under the horizon, dim; the moon up over it.
-            p.color = Retro.withAlpha(Retro.MUSTARD, 0.55f)
-            c.drawCircle(nowX, ny, 4 * d, p)
+            // The sun under the horizon, dim; the moon up over it (coming in as the sun gets there).
+            if (arrived < 1f) {
+                glow.shader = android.graphics.RadialGradient(nowX, ny, 18 * d, Retro.withAlpha(Retro.MUSTARD, 0.4f * (1f - arrived)), Retro.withAlpha(Retro.MUSTARD, 0f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawCircle(nowX, ny, 18 * d, glow)
+            }
+            p.color = Retro.withAlpha(Retro.MUSTARD, 1f - 0.45f * arrived)
+            c.drawCircle(nowX, ny, (4.5f - 0.5f * arrived) * d, p)
+            if (arrived <= 0.01f) return
+            if (arrived < 1f) c.saveLayerAlpha(0f, 0f, width.toFloat(), ny, (255 * arrived).toInt())
+            drawMoon(c, nowX, ny)
+            if (arrived < 1f) c.restore()
+        }
+    }
+
+    private fun drawMoon(c: Canvas, nowX: Float, ny: Float) {
+        val hz = horizon
+        run {
             val my = hz - 44 * d
             glow.shader = android.graphics.RadialGradient(nowX, my, 22 * d, Retro.withAlpha(Retro.INK, 0.16f), Retro.withAlpha(Retro.INK, 0f), android.graphics.Shader.TileMode.CLAMP)
             c.drawCircle(nowX, my, 22 * d, glow)
