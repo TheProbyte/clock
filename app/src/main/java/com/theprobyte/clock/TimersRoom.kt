@@ -1068,10 +1068,14 @@ class TimerGhost(ctx: Context, val id: Long, start: State) : View(ctx) {
 
         companion object {
             private fun m(a: Float, b: Float, f: Float) = a + (b - a) * f
-            fun lerp(a: State, b: State, f: Float) = State(m(a.l, b.l, f), m(a.t, b.t, f), m(a.r, b.r, f), m(a.b, b.b, f), m(a.radius, b.radius, f),
-                m(a.ringX, b.ringX, f), m(a.ringY, b.ringY, f), m(a.ringR, b.ringR, f), m(a.ringW, b.ringW, f),
+            /** The ring gets there sooner than the glass, so it's never bigger than the glass spreading round it. */
+            fun lerp(a: State, b: State, f: Float): State {
+                val g = 1f - (1f - f.coerceIn(0f, 1f)).let { it * it }
+                return State(m(a.l, b.l, f), m(a.t, b.t, f), m(a.r, b.r, f), m(a.b, b.b, f), m(a.radius, b.radius, f),
+                m(a.ringX, b.ringX, g), m(a.ringY, b.ringY, f), m(a.ringR, b.ringR, g), m(a.ringW, b.ringW, g),
                 m(a.textX, b.textX, f), m(a.textAnchor, b.textAnchor, f), m(a.textBase, b.textBase, f), m(a.textSize, b.textSize, f),
                 m(a.words, b.words, f), m(a.wordsX, b.wordsX, f))
+            }
         }
     }
 
